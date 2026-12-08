@@ -79,7 +79,7 @@ async function seed() {
         ('SHRINKAGE_TOLERANCE_PCT', 'Shrinkage tolerance', 'Accepted weight loss between loose material and bales', NULL, '%', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
         ('MAX_WAIT_DAYS', 'Maximum waiting period', 'Days a bill can wait for baling before an exception is raised', NULL, 'days', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
         ('SMALL_LOT_KG', 'Small lot threshold', 'Lots below this quantity may be paid on exception', NULL, 'kg', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
-        ('DOWNTIME_THRESHOLD_HRS', 'Machine downtime threshold', 'Downtime longer than this pauses max-wait exceptions for the warehouse', NULL, 'hours', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
+        ('DOWNTIME_GRACE_HRS', 'Downtime grace period', 'Downtime longer than this pauses max-wait exceptions for the warehouse', NULL, 'hours', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
         ('YIELD_MIN_PCT', 'Minimum expected yield', 'Conversions below this yield are highlighted for review', NULL, '%', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
         ('YIELD_MAX_PCT', 'Maximum expected yield', 'Conversions above this yield are highlighted for review', NULL, '%', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
         ('PARTIAL_PAY_PCT', 'Partial payment on exception', 'Share of the amount that may be released on a partial approval', NULL, '%', 'PENDING_CONFIRMATION', 'Awaiting client confirmation')

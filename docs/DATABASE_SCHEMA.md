@@ -86,7 +86,7 @@ purchase_bills 1─* payments                          (Jeeva)
 - Status (**changed**): `PENDING_CONFIRMATION | CONFIRMED`. Any value change returns the rule to `PENDING_CONFIRMATION`.
 - **business_rule_history:** one row per change (`old_value`, `new_value`, `old_status`, `new_status`, `note`, `changed_by`, `changed_at`).
 
-Seeded rules (all with an empty value): `SHRINKAGE_TOLERANCE_PCT`, `MAX_WAIT_DAYS`, `SMALL_LOT_KG`, `DOWNTIME_THRESHOLD_HRS`, `YIELD_MIN_PCT`, `YIELD_MAX_PCT`, `PARTIAL_PAY_PCT`. Re-running the seed never overwrites a value or status that an Admin has set.
+Seeded rules (all with an empty value): `SHRINKAGE_TOLERANCE_PCT`, `MAX_WAIT_DAYS`, `SMALL_LOT_KG`, `DOWNTIME_GRACE_HRS`, `YIELD_MIN_PCT`, `YIELD_MAX_PCT`, `PARTIAL_PAY_PCT`. Re-running the seed never overwrites a value or status that an Admin has set.
 
 ## Status values that changed (tell Jeeva)
 | Table | Old | New |

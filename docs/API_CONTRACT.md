@@ -119,7 +119,7 @@ Example: 1000 kg received, 50 rejected, ₹20/kg → 950 kg accepted, ₹19,000.
 | PUT | `/downtimes/:id` | `start_at*`, `end_at`, `reason*`, `description` | Machine cannot change. Active ones must be ended with resolve. |
 | PATCH | `/downtimes/:id/resolve` | `end_at` (default now), `resolution_note` | |
 
-Recording downtime does not change bills or payments. Using it for payment exceptions is Jeeva's module and needs the confirmed `DOWNTIME_THRESHOLD_HRS`.
+Recording downtime does not change bills or payments. Using it for payment exceptions is Jeeva's module and needs the confirmed `DOWNTIME_GRACE_HRS`.
 
 ## Documents › Uploaded Reports (`/uploaded-reports`, alias `/reports`)
 Flow: **upload** (auto-validates) → review rows → **import** valid rows (one transaction). Nothing reaches bills or conversions before import.
@@ -146,7 +146,7 @@ Each row is validated with the same rules as the manual form. A row is `DUPLICAT
 ## Needs confirmation (not invented)
 | Item | Current behaviour |
 |---|---|
-| Values of `SHRINKAGE_TOLERANCE_PCT`, `MAX_WAIT_DAYS`, `SMALL_LOT_KG`, `DOWNTIME_THRESHOLD_HRS`, `YIELD_MIN_PCT`, `YIELD_MAX_PCT`, `PARTIAL_PAY_PCT` | Empty and `PENDING_CONFIRMATION`; nothing uses them until an Admin enters and confirms a value |
+| Values of `SHRINKAGE_TOLERANCE_PCT`, `MAX_WAIT_DAYS`, `SMALL_LOT_KG`, `DOWNTIME_GRACE_HRS`, `YIELD_MIN_PCT`, `YIELD_MAX_PCT`, `PARTIAL_PAY_PCT` | Empty and `PENDING_CONFIRMATION`; nothing uses them until an Admin enters and confirms a value |
 | Is `bill_no` unique globally or per vendor? | Globally unique (from the base schema) |
 | Must the verifier of a conversion be a different user from the recorder? | Not enforced |
 | Can MD view Material In screens read-only? | Only `/lookups` is open to MD |
