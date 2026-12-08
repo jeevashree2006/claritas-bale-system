@@ -1,0 +1,30 @@
+/* Approvals + Exceptions screen (owner: Jeeva). Prefix apr- */
+.apr-tabs { padding: 0 var(--space-4); border-bottom: 1px solid var(--color-border); }
+.apr-actions { flex-wrap: nowrap; }
+.apr-reject { color: var(--color-danger, #c0392b); }
+.apr-ref { font-weight: 600; white-space: nowrap; }
+.apr-reason { max-width: 320px; white-space: normal; line-height: 1.35; }
+.apr-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.apr-block { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--color-danger, #c0392b); white-space: nowrap; }
+
+.apr-detail { display: flex; flex-direction: column; gap: var(--space-5); }
+.apr-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3) var(--space-4); margin: 0; }
+.apr-facts dt { font-size: var(--text-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: .03em; }
+.apr-facts dd { margin: 2px 0 0; font-weight: 500; overflow-wrap: anywhere; }
+.apr-section-title { margin: 0 0 var(--space-2); font-size: var(--text-sm); font-weight: 600; }
+.apr-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.apr-timeline li { border-left: 3px solid var(--color-border); padding: 2px 0 2px var(--space-3); }
+.apr-timeline__head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.apr-timeline__meta { font-size: var(--text-xs); color: var(--color-text-muted); }
+.apr-timeline p { margin: 4px 0 0; }
+
+.apr-detect { display: flex; flex-direction: column; gap: var(--space-3); }
+.apr-detect__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--space-3); }
+.apr-detect__item { border: 1px solid var(--color-border); border-radius: var(--radius-md, 8px); padding: var(--space-3); display: flex; flex-direction: column; gap: 4px; }
+.apr-detect__item strong { font-size: var(--text-lg, 1.125rem); }
+.apr-detect__item--skipped { border-style: dashed; opacity: .85; }
+
+@media (max-width: 640px) {
+  .apr-actions { flex-wrap: wrap; }
+  .apr-reason { max-width: 220px; }
+}

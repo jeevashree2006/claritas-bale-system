@@ -4,6 +4,7 @@ import { ROLES } from '../../config/roles.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { ok, asyncHandler } from '../../utils/http.js';
+import moneyOutRoutes from './money-out-summary.routes.js';
 
 // Home › Dashboard – headline counts. Each module will add its own KPIs here.
 const router = Router();
@@ -24,5 +25,7 @@ router.get(
     ok(res, row);
   }),
 );
+
+router.use('/money-out', moneyOutRoutes);
 
 export default router;

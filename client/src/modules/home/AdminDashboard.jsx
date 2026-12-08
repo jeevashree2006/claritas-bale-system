@@ -1,8 +1,11 @@
 import { Users, Receipt, ShieldCheck, Wrench, Bot, Bell, RefreshCw } from 'lucide-react';
-import { Alert, Button, Card, KpiCard, PageHeader, Table } from '../../ui-kit';
+import { Alert, Button, Card, KpiCard, PageHeader } from '../../ui-kit';
 import { useAuth } from '../../context/AuthContext';
 import useDashboardSummary from './useDashboardSummary';
 import ModuleTiles from './ModuleTiles';
+import MoneyOutKpis from './money-out/MoneyOutKpis';
+import EligibilityByWarehouse from './money-out/EligibilityByWarehouse';
+import RecentAlerts from './money-out/RecentAlerts';
 
 const FLOW = [
   { step: '1', title: 'Reports in', text: 'Zoho purchase + conversion reports loaded' },
@@ -39,6 +42,7 @@ export default function AdminDashboard() {
         <KpiCard label="Agent runs" value={fmt('agentRuns')} icon={Bot} tone="secondary" loading={loading} />
         <KpiCard label="Open alerts" value={fmt('openAlerts')} icon={Bell} tone="warning" loading={loading} />
       </div>
+      <MoneyOutKpis />
 
       <Card title="How a payment moves" subtitle="Each step is one module – built and owned separately">
         <ol className="flow">
@@ -55,21 +59,8 @@ export default function AdminDashboard() {
       </Card>
 
       <div className="grid grid--2">
-        <Card title="Payment eligibility by warehouse" subtitle="Placeholder – filled by the Bale Payments module" flush>
-          <Table columns={[
-            { key: 'wh', label: 'Warehouse' },
-            { key: 'baled', label: 'Baled (kg)', align: 'right' },
-            { key: 'eligible', label: 'Eligible (₹)', align: 'right' },
-            { key: 'pending', label: 'Pending (₹)', align: 'right' },
-          ]} />
-        </Card>
-        <Card title="Recent agent alerts" subtitle="Placeholder – filled by the System module" flush>
-          <Table columns={[
-            { key: 'time', label: 'Time' },
-            { key: 'agent', label: 'Agent' },
-            { key: 'message', label: 'Message' },
-          ]} />
-        </Card>
+        <EligibilityByWarehouse />
+        <RecentAlerts />
       </div>
 
       <section className="stack">
