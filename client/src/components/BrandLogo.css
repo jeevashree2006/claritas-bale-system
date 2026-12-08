@@ -1,0 +1,8 @@
+.brand-logo { display: block; height: auto; max-width: 100%; user-select: none; }
+.brand-logo--full { width: 168px; }
+.brand-logo--mark { width: 40px; height: 40px; object-fit: contain; }
+.brand-logo--badge { width: 260px; padding: 8px 12px; border-radius: var(--radius-md); background: #000; box-sizing: content-box; }
+
+/* Placement tweaks – kept here so existing layout CSS files stay untouched */
+.sidebar__brand .brand-logo--full { width: 220px; }
+.auth__logo .brand-logo--full { width: 320px; }

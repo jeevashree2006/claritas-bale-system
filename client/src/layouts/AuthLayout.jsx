@@ -1,4 +1,6 @@
 import { GitMerge, ShieldCheck, Bot } from 'lucide-react';
+import BrandLogo from '../components/BrandLogo';
+import AuthAnimation from '../components/AuthAnimation';
 import './AuthLayout.css';
 
 const POINTS = [
@@ -12,7 +14,7 @@ export default function AuthLayout({ children }) {
   return (
     <div className="auth">
       <aside className="auth__brand">
-        <div className="auth__logo"><span>C</span> Claritas</div>
+        <div className="auth__logo"><BrandLogo /></div>
         <div className="auth__pitch">
           <h1>Bale-Based Payment Automation</h1>
           <p>One place for purchases, baling, FIFO allocation and vendor payments.</p>
@@ -21,6 +23,7 @@ export default function AuthLayout({ children }) {
               <li key={text}><Icon size={18} /> {text}</li>
             ))}
           </ul>
+          <AuthAnimation />
         </div>
         <p className="auth__foot">© {new Date().getFullYear()} Claritas</p>
       </aside>

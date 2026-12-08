@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { modulesForRole } from '../config/modules';
 import { ROLE_LABELS } from '../config/roles';
 import { IconButton } from '../ui-kit';
+import BrandLogo from '../components/BrandLogo';
 import './Sidebar.css';
 
 /** Module-wise navigation, generated from config/modules.js and filtered by the user's role. */
@@ -17,13 +18,7 @@ export default function Sidebar({ collapsed, mobile, open, onClose }) {
   return (
     <aside className={cls} aria-label="Main navigation">
       <div className="sidebar__brand">
-        <span className="sidebar__logo" aria-hidden="true">C</span>
-        {!collapsed && (
-          <div className="sidebar__brand-text">
-            <strong>Claritas</strong>
-            <span>Bale Payments</span>
-          </div>
-        )}
+        <BrandLogo variant={collapsed ? 'mark' : 'full'} />
         {mobile && <IconButton icon={X} label="Close menu" className="sidebar__close" onClick={onClose} />}
       </div>
 

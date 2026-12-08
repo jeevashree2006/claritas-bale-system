@@ -1,0 +1,29 @@
+/* FIFO Allocation (owner: Jeeva). Prefixed fifo- so nothing collides with other modules. */
+.fifo-tabs { padding: 0 var(--space-4); border-bottom: 1px solid var(--color-border); }
+.fifo-nowrap { white-space: nowrap; }
+.fifo-link { background: none; border: 0; padding: 0; color: var(--color-primary); font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.fifo-link:hover { text-decoration: underline; }
+.fifo-center { display: flex; justify-content: center; padding: var(--space-6, 1.5rem); }
+.fifo-pad { padding: var(--space-4); }
+.fifo-lock { margin-left: 4px; vertical-align: -1px; color: var(--color-text-muted); }
+.fifo-dates { display: flex; gap: var(--space-3); flex: 2 1 280px !important; }
+.fifo-dates > * { flex: 1 1 0; min-width: 0; }
+.fifo-groups .table-wrap { border-top: 0; }
+.fifo-muted { color: var(--color-text-muted); }
+.fifo-warn { color: var(--color-warning, #B45309); font-weight: 600; }
+
+/* run dialog scope */
+.fifo-scope { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3); }
+.fifo-scope__summary { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
+
+/* detail modal */
+.fifo-detail { display: flex; flex-direction: column; gap: var(--space-5, 1.25rem); }
+.fifo-detail__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--space-3) var(--space-4); margin: 0; }
+.fifo-detail__grid dt { font-size: var(--text-xs); color: var(--color-text-muted); }
+.fifo-detail__grid dd { margin: 2px 0 0; font-weight: 500; word-break: break-word; }
+.fifo-detail__title { margin: 0 0 var(--space-2); font-size: var(--text-sm); font-weight: 600; }
+.fifo-detail .table-wrap { border: 1px solid var(--color-border); border-radius: var(--radius-md, 8px); }
+
+@media (max-width: 640px) {
+  .fifo-dates { flex-direction: column; }
+}

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Mail, Lock, Eye, EyeOff, LogIn } from 'lucide-react';
 import AuthLayout from '../layouts/AuthLayout';
+import BrandLogo from '../components/BrandLogo';
 import { Alert, Button, IconButton, Input } from '../ui-kit';
 import { useAuth } from '../context/AuthContext';
 import { getErrorMessage } from '../services/api';
@@ -52,7 +53,7 @@ export default function LoginPage() {
   return (
     <AuthLayout>
       <form className="login" onSubmit={onSubmit} noValidate>
-        <div className="login__mobile-logo"><span>C</span> Claritas</div>
+        <div className="login__mobile-logo"><BrandLogo variant="badge" /></div>
         <div>
           <h2 className="login__title">Sign in</h2>
           <p className="login__subtitle">Use the account given to you by the administrator.</p>
