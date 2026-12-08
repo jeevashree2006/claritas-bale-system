@@ -1,0 +1,7 @@
+.empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-2); padding: var(--space-10) var(--space-4); white-space: normal; }
+.empty--compact { padding: var(--space-8) var(--space-4); }
+.empty__icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--color-primary-50); color: var(--color-primary); margin-bottom: var(--space-2); }
+.empty--compact .empty__icon { width: 44px; height: 44px; }
+.empty__title { font-weight: 600; font-size: var(--text-md); }
+.empty__desc { color: var(--color-text-muted); max-width: 420px; }
+.empty__action { margin-top: var(--space-3); }

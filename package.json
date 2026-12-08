@@ -1,0 +1,20 @@
+{
+  "name": "claritas-bale-system",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claritas – Bale-Based Payment Automation (React + Node/Express + MySQL)",
+  "scripts": {
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install",
+    "dev": "concurrently -n api,web -c blue,green \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "db:setup": "npm --prefix server run db:setup"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

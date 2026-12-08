@@ -1,0 +1,2 @@
+.select { appearance: none; padding-right: 36px; cursor: pointer; }
+.select__chevron { position: absolute; right: 12px; color: var(--color-text-muted); pointer-events: none; }

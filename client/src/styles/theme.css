@@ -1,0 +1,80 @@
+/* =====================================================================
+   THEME TOKENS – the ONLY place colours, fonts, spacing and radii are set.
+   Change a value here and the whole app (ui-kit + screens) follows.
+   Never hard-code a hex colour in a component; use var(--token).
+   ===================================================================== */
+:root {
+  /* ---- Brand: Primary (deep navy blue) ---- */
+  --color-primary-50:  #EFF4FF;
+  --color-primary-100: #DBE6FE;
+  --color-primary-200: #BFD3FE;
+  --color-primary-500: #2563EB;
+  --color-primary:     #1E40AF;   /* main brand colour – buttons, links, active menu */
+  --color-primary-700: #1E3A8A;
+  --color-primary-900: #172554;
+  --color-on-primary:  #FFFFFF;
+
+  /* ---- Brand: Secondary (teal) ---- */
+  --color-secondary-50:  #F0FDFA;
+  --color-secondary-100: #CCFBF1;
+  --color-secondary:     #0D9488;  /* accents, secondary buttons, highlights */
+  --color-secondary-700: #0F766E;
+  --color-on-secondary:  #FFFFFF;
+
+  /* ---- Status ---- */
+  --color-success:    #15803D;  --color-success-bg: #DCFCE7;
+  --color-warning:    #B45309;  --color-warning-bg: #FEF3C7;
+  --color-danger:     #B91C1C;  --color-danger-bg:  #FEE2E2;
+  --color-info:       #1D4ED8;  --color-info-bg:    #DBEAFE;
+  --color-neutral:    #475569;  --color-neutral-bg: #F1F5F9;
+
+  /* ---- Surfaces & text ---- */
+  --color-bg:          #F4F6FA;   /* app background */
+  --color-surface:     #FFFFFF;   /* cards, tables, modals */
+  --color-surface-alt: #F8FAFC;   /* table header, subtle fills */
+  --color-border:      #E2E8F0;
+  --color-border-strong: #CBD5E1;
+  --color-text:        #0F172A;
+  --color-text-muted:  #64748B;
+  --color-text-subtle: #94A3B8;
+
+  /* ---- Sidebar ---- */
+  --sidebar-bg:          #0F1B3D;
+  --sidebar-text:        #C7D2FE;
+  --sidebar-text-muted:  #7C8DB5;
+  --sidebar-hover-bg:    rgba(255, 255, 255, 0.06);
+  --sidebar-active-bg:   rgba(94, 234, 212, 0.14);
+  --sidebar-active-text: #5EEAD4;
+  --sidebar-width:       260px;
+  --sidebar-width-collapsed: 72px;
+
+  /* ---- Layout ---- */
+  --topbar-height: 64px;
+  --content-max-width: 1440px;
+
+  /* ---- Typography ---- */
+  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+
+  /* ---- Spacing scale (4px base) ---- */
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+
+  /* ---- Radius & elevation ---- */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.16);
+
+  --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.35);
+  --transition: 150ms ease;
+}

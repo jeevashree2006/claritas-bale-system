@@ -1,0 +1,4 @@
+.search-bar { flex: 1 1 240px; max-width: 360px; }
+@media (max-width: 639px) {
+  .search-bar { max-width: none; flex-basis: 100%; }
+}

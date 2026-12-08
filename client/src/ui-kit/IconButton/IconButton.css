@@ -1,0 +1,12 @@
+.icon-btn {
+  display: inline-grid; place-items: center; flex-shrink: 0;
+  border: 1px solid transparent; border-radius: var(--radius-md); cursor: pointer;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+.icon-btn--sm { width: 32px; height: 32px; }
+.icon-btn--md { width: 40px; height: 40px; }
+.icon-btn--ghost { background: transparent; color: var(--color-text-muted); }
+.icon-btn--ghost:hover:not(:disabled) { background: var(--color-neutral-bg); color: var(--color-text); }
+.icon-btn--outline { background: var(--color-surface); border-color: var(--color-border); color: var(--color-text-muted); }
+.icon-btn--outline:hover:not(:disabled) { color: var(--color-primary); border-color: var(--color-primary); }
+.icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }

@@ -1,0 +1,7 @@
+.spinner {
+  display: inline-block; border-radius: 50%;
+  border: 3px solid var(--color-primary-100); border-top-color: var(--color-primary);
+  animation: spinner-rotate 0.8s linear infinite;
+}
+@keyframes spinner-rotate { to { transform: rotate(360deg); } }
+.page-loader { min-height: 60vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); }

@@ -1,0 +1,10 @@
+.module-screen__tabs { padding: 0 var(--space-4); }
+.module-screen__toolbar {
+  display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+  padding: var(--space-4); border-bottom: 1px solid var(--color-border);
+}
+.module-screen__filter { width: 180px; }
+@media (max-width: 639px) {
+  .module-screen__toolbar { padding: var(--space-3); gap: var(--space-2); }
+  .module-screen__filter { width: calc(50% - var(--space-1)); }
+}
