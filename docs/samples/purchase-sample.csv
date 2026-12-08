@@ -1,0 +1,8 @@
+bill_no,bill_date,vendor_code,warehouse_code,grade_code,received_qty,rejected_qty,rate_per_kg,remarks
+SAMPLE-B-001,01-12-2026,V-001,WH-01,OCC,1000,50,20,Valid – 950 kg accepted / Rs 19000
+SAMPLE-B-002,02/12/2026,V-002,WH-01,MIX,2500,0,14.5,Valid – DD/MM/YYYY date
+SAMPLE-B-003,2026-12-03,V-003,WH-02,OCC,1800,120,19.75,Valid
+SAMPLE-B-004,2026-12-03,V-999,WH-01,OCC,500,0,20,Invalid – unknown vendor
+SAMPLE-B-005,2026-12-04,V-001,WH-01,OCC,400,450,20,Invalid – rejected more than received
+SAMPLE-B-006,2099-01-01,V-001,WH-01,OCC,300,0,20,Invalid – future date
+SAMPLE-B-001,2026-12-05,V-001,WH-01,OCC,700,0,20,Duplicate – same bill_no earlier in file

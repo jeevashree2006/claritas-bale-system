@@ -1,0 +1,6 @@
+conversion_no,conversion_date,warehouse_code,machine_code,grade_code,loose_qty,baled_qty,operator_name,remarks
+SAMPLE-C-001,05-12-2026,WH-01,WH-01-B1,OCC,10000,9700,Ravi,Valid – 97% yield
+SAMPLE-C-002,05-12-2026,WH-02,WH-02-B2,OCC,1500,1450,Kumar,Valid
+SAMPLE-C-003,06-12-2026,WH-01,WH-02-B1,OCC,800,780,Ravi,Invalid – machine is in another warehouse
+SAMPLE-C-004,06-12-2026,WH-01,WH-01-B2,MIX,600,650,Ravi,Invalid – baled more than loose
+SAMPLE-C-005,06-12-2026,WH-01,WH-01-B2,MIX,600,580,,Invalid – operator missing

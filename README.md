@@ -175,3 +175,19 @@ Tables scroll horizontally on small screens.
 - Auth: `POST /api/auth/login` → `{ token, user }`; send `Authorization: Bearer <token>`.
 - Errors: 400 validation, 401 not signed in, 403 wrong role, 404, 503 database unreachable.
 - Every state change writes to `audit_logs` via `writeAudit()`.
+- Full endpoint list for Material In: [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md); tables, ownership and status values: [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md).
+
+## 9. Material In module (Shipani)
+
+Screens: Settings › Users and Business Rules, Purchases › Vendors and Bills, Inventory › Assemblies, Warehouses (machines and stock) and Machine Downtime, Documents › Uploaded Reports.
+
+```bash
+npm --prefix server run db:setup          # migrations (database/migrations/*.sql) + base seed
+npm --prefix server run db:seed:sample    # optional demo vendors V-001…V-004 (not for production)
+npm --prefix server test                  # validation unit tests (no database needed)
+```
+
+- **Business rules have no assumed values.** Every rule starts empty and `PENDING_CONFIRMATION`; an Admin enters the client-approved value and confirms it. Only confirmed rules are used.
+- **Locking:** a bill with FIFO allocations or payments can no longer be edited, and neither can a conversion that is verified or allocated. Corrections go through Bale Payments.
+- **CSV upload flow:** upload → automatic validation → review the row errors → import the valid rows in one transaction. The identical file cannot be uploaded twice. Sample files are in `docs/samples/` and match the demo data.
+- Uploaded files are stored in `server/uploads/` (gitignored).

@@ -8,6 +8,8 @@ import vendorRoutes from '../modules/purchases/vendors.routes.js';
 import billRoutes from '../modules/purchases/bills.routes.js';
 import assemblyRoutes from '../modules/inventory/assemblies.routes.js';
 import warehouseRoutes from '../modules/inventory/warehouses.routes.js';
+import machineRoutes from '../modules/inventory/machines.routes.js';
+import lookupRoutes from '../modules/inventory/lookups.routes.js';
 import downtimeRoutes from '../modules/inventory/downtimes.routes.js';
 import fifoRoutes from '../modules/bale-payments/fifo.routes.js';
 import approvalRoutes from '../modules/bale-payments/approvals.routes.js';
@@ -33,12 +35,16 @@ api.use('/dashboard', dashboardRoutes);           // Home
 api.use('/vendors', vendorRoutes);                // Purchases
 api.use('/bills', billRoutes);
 api.use('/assemblies', assemblyRoutes);           // Inventory
+api.use('/conversions', assemblyRoutes);          //   alias of /assemblies
 api.use('/warehouses', warehouseRoutes);
+api.use('/machines', machineRoutes);
+api.use('/lookups', lookupRoutes);                //   dropdown data + grades
 api.use('/downtimes', downtimeRoutes);
 api.use('/fifo-runs', fifoRoutes);                // Bale Payments
 api.use('/approvals', approvalRoutes);
 api.use('/payments', paymentRoutes);
 api.use('/uploaded-reports', uploadedReportRoutes); // Documents
+api.use('/reports', uploadedReportRoutes);          //   alias of /uploaded-reports
 api.use('/users', userRoutes);                    // Settings
 api.use('/business-rules', businessRuleRoutes);
 api.use('/agents', agentRoutes);                  // System

@@ -7,6 +7,9 @@ node_modules/
 .env.*.local
 !.env.example
 
+# Uploaded report files (kept on the server, never in git)
+server/uploads/
+
 # Build output
 dist/
 build/

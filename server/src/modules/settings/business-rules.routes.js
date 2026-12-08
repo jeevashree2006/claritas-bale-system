@@ -1,6 +1,16 @@
 import { ROLES } from '../../config/roles.js';
-import { createListRouter } from '../../utils/createListRouter.js';
+import { ok } from '../../utils/http.js';
+import { securedRouter } from '../../utils/router.js';
+import { parseId } from '../../utils/validate.js';
+import * as svc from './business-rules.service.js';
 
-// Settings › Business Rules
-// Foundation: read-only list from `business_rules`. Replace with the module's real routes/controller/service.
-export default createListRouter({ table: 'business_rules', roles: [ROLES.ADMIN], orderBy: 'id ASC' });
+// Settings › Business Rules – Admin only.
+const r = securedRouter([ROLES.ADMIN]);
+
+r.get('/', async (req, res) => ok(res, await svc.listRules()));
+r.get('/:id', async (req, res) => ok(res, await svc.getRule(parseId(req.params.id))));
+r.get('/:id/history', async (req, res) => ok(res, await svc.getRuleHistory(parseId(req.params.id))));
+r.put('/:id', async (req, res) => ok(res, await svc.updateRule(parseId(req.params.id), req.body, req), 'Rule updated – confirm it to make it active'));
+r.patch('/:id/confirm', async (req, res) => ok(res, await svc.confirmRule(parseId(req.params.id), req.body, req), 'Rule confirmed'));
+
+export default r.router;

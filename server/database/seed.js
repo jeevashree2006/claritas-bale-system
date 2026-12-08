@@ -62,24 +62,28 @@ async function seed() {
     // Baling machines – two per warehouse
     const [whRows] = await conn.query('SELECT id, code FROM warehouses');
     for (const wh of whRows) {
-      for (const m of ['Baler 1', 'Baler 2']) {
+      for (const n of [1, 2]) {
         await conn.query(
-          'INSERT INTO machines (warehouse_id, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = name',
-          [wh.id, m],
+          `INSERT INTO machines (warehouse_id, code, name, machine_type) VALUES (?, ?, ?, 'Hydraulic baler')
+           ON DUPLICATE KEY UPDATE code = COALESCE(code, VALUES(code))`,
+          [wh.id, `${wh.code}-B${n}`, `Baler ${n}`],
         );
       }
     }
 
-    // Business rules – values are placeholders until the client confirms them
+    // Business rules – no values are assumed. Each rule stays PENDING_CONFIRMATION with an empty
+    // value until the Admin enters the client-approved value and confirms it on the Business Rules screen.
+    // Re-seeding never overwrites a value or status that was already set.
     await conn.query(
-      `INSERT INTO business_rules (rule_key, label, value, unit, status, note) VALUES
-        ('MAX_WAIT_DAYS', 'Maximum wait before exception', '15', 'days', 'PROPOSED', 'Bills unbaled beyond this raise MAX_WAIT_EXCEEDED'),
-        ('SMALL_LOT_KG', 'Small-lot threshold', '500', 'kg', 'NOT_FINALIZED', 'Lots below this may be paid on exception'),
-        ('YIELD_MIN_PCT', 'Minimum expected yield', '85', '%', 'PROPOSED', 'Conversions below this are flagged'),
-        ('YIELD_MAX_PCT', 'Maximum expected yield', '100', '%', 'PROPOSED', 'Conversions above this are flagged'),
-        ('DOWNTIME_GRACE_HRS', 'Downtime grace period', NULL, 'hours', 'TO_BE_CONFIGURED', 'Awaiting client input'),
-        ('PARTIAL_PAY_PCT', 'Partial payment on exception', NULL, '%', 'TO_BE_CONFIGURED', 'Awaiting client input')
-       ON DUPLICATE KEY UPDATE label = VALUES(label), unit = VALUES(unit), note = VALUES(note)`,
+      `INSERT INTO business_rules (rule_key, label, description, value, unit, status, note) VALUES
+        ('SHRINKAGE_TOLERANCE_PCT', 'Shrinkage tolerance', 'Accepted weight loss between loose material and bales', NULL, '%', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
+        ('MAX_WAIT_DAYS', 'Maximum waiting period', 'Days a bill can wait for baling before an exception is raised', NULL, 'days', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
+        ('SMALL_LOT_KG', 'Small lot threshold', 'Lots below this quantity may be paid on exception', NULL, 'kg', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
+        ('DOWNTIME_THRESHOLD_HRS', 'Machine downtime threshold', 'Downtime longer than this pauses max-wait exceptions for the warehouse', NULL, 'hours', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
+        ('YIELD_MIN_PCT', 'Minimum expected yield', 'Conversions below this yield are highlighted for review', NULL, '%', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
+        ('YIELD_MAX_PCT', 'Maximum expected yield', 'Conversions above this yield are highlighted for review', NULL, '%', 'PENDING_CONFIRMATION', 'Awaiting client confirmation'),
+        ('PARTIAL_PAY_PCT', 'Partial payment on exception', 'Share of the amount that may be released on a partial approval', NULL, '%', 'PENDING_CONFIRMATION', 'Awaiting client confirmation')
+       ON DUPLICATE KEY UPDATE label = VALUES(label), description = VALUES(description), unit = VALUES(unit)`,
     );
 
     // AI agents
