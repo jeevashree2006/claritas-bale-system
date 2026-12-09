@@ -5,6 +5,7 @@ import useDashboardSummary from './useDashboardSummary';
 import ModuleTiles from './ModuleTiles';
 import AgentStatusTable from './money-out/AgentStatusTable';
 import AuditEntriesKpi from './money-out/AuditEntriesKpi';
+import BillStatusBoard from './money-out/BillStatusBoard';
 
 export default function MdDashboard() {
   const { user } = useAuth();
@@ -34,6 +35,7 @@ export default function MdDashboard() {
       </div>
 
       <AgentStatusTable />
+      <BillStatusBoard />
 
       <section className="stack">
         <h2 className="section-title">Your screens</h2>

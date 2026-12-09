@@ -4,6 +4,9 @@ import { Alert, Button, Modal, Spinner, Table } from '../../../ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import StatusBadge from '../shared/StatusBadge';
 import { formatDate, formatDateTime, formatINR, formatKg } from '../shared/format';
+import { exceptionTypeLabel } from '../shared/labels';
+import AmountBreakdown from '../shared/AmountBreakdown';
+import BasisBadge from '../shared/BasisBadge';
 import { getPayment } from './paymentsApi';
 import './payments.css';
 
@@ -55,23 +58,25 @@ export default function PaymentDetailModal({ paymentId, onClose, readOnly, onRel
         <div className="pl-detail">
           {p.blockingExceptions?.length > 0 && (
             <Alert tone="warning" title="Release blocked">
-              Bill {p.bill_no} has an open exception ({p.blockingExceptions.map((e) => `${e.exception_no} · ${e.type}`).join(', ')}). Resolve it in Approvals first.
+              Bill {p.bill_no} has an open exception ({p.blockingExceptions.map((e) => `${e.exception_no} · ${exceptionTypeLabel(e.type)}`).join(', ')}). Resolve it in Approvals first.
             </Alert>
           )}
           <dl className="pl-detail__grid">
             <div><dt>Status</dt><dd><StatusBadge status={p.status} /></dd></div>
             <div><dt>Amount to pay</dt><dd className="mo-num" style={{ textAlign: 'left' }}>{formatINR(p.payable_amount)}</dd></div>
-            <div><dt>FIFO amount</dt><dd>{formatINR(p.amount)}{p.approved_amount != null && Number(p.approved_amount) !== Number(p.amount) && <span className="mo-sub">Partially approved</span>}</dd></div>
+            <div><dt>Payment amount</dt><dd>{formatINR(p.amount)}{p.approved_amount != null && Number(p.approved_amount) !== Number(p.amount) && <span className="mo-sub">Partially approved</span>}</dd></div>
             <div><dt>Quantity</dt><dd>{formatKg(p.qty)}</dd></div>
             <div><dt>Vendor</dt><dd>{p.vendor_name}<span className="mo-sub">{p.vendor_code}</span></dd></div>
             <div><dt>Bill</dt><dd>{p.bill_no}<span className="mo-sub">{formatDate(p.bill_date)} · <StatusBadge status={p.bill_status} /></span></dd></div>
             <div><dt>Warehouse / grade</dt><dd>{p.warehouse_code} · {p.grade_code}<span className="mo-sub">{p.warehouse_name}</span></dd></div>
-            <div><dt>Basis</dt><dd>{p.basis}{p.run_no && <span className="mo-sub">Run {p.run_no}</span>}</dd></div>
+            <div><dt>Basis</dt><dd><BasisBadge basis={p.basis} />{p.run_no && <span className="mo-sub">Run {p.run_no}</span>}</dd></div>
             <div><dt>Approved by</dt><dd>{p.approver_name || '—'}<span className="mo-sub">{formatDateTime(p.approved_at)}</span></dd></div>
             <div><dt>Released</dt><dd>{p.released_by_name || '—'}<span className="mo-sub">{formatDateTime(p.released_at)}</span></dd></div>
             <div><dt>Paid</dt><dd>{p.paid_by_name || '—'}<span className="mo-sub">{formatDateTime(p.paid_at)}</span></dd></div>
             <div><dt>Zoho payment ref</dt><dd className="mono">{p.zoho_payment_ref || '—'}</dd></div>
           </dl>
+
+          <AmountBreakdown payment={p} />
 
           <section>
             <h3 className="pl-detail__section-title">Approval decisions</h3>

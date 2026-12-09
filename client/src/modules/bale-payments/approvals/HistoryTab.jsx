@@ -6,6 +6,7 @@ import Pagination from '../shared/Pagination';
 import StatusBadge from '../shared/StatusBadge';
 import exportCsv from '../shared/exportCsv';
 import { formatDateTime, formatINR, humanize } from '../shared/format';
+import { exceptionTypeLabel } from '../shared/labels';
 import { DECISIONS } from './approvalsApi';
 
 export default function HistoryTab({ reloadKey }) {
@@ -42,7 +43,7 @@ export default function HistoryTab({ reloadKey }) {
           { key: 'decision', label: 'Decision', render: (r) => <StatusBadge status={r.decision} /> },
           { key: 'on', label: 'On', render: (r) => (r.payment_ref
             ? <><span className="apr-ref">{r.payment_ref}</span><span className="mo-sub">Payment · {humanize(r.payment_status)}</span></>
-            : <><span className="apr-ref">{r.exception_no}</span><span className="mo-sub">{humanize(r.exception_type)}</span></>) },
+            : <><span className="apr-ref">{r.exception_no}</span><span className="mo-sub">{exceptionTypeLabel(r.exception_type)}</span></>) },
           { key: 'bill_no', label: 'Bill / vendor', render: (r) => <>{r.bill_no || '—'}<span className="mo-sub">{r.vendor_name || ''}</span></> },
           { key: 'amount', label: 'Amount', align: 'right', render: (r) => <span className="mo-num">{Number(r.amount) > 0 ? formatINR(r.amount) : '—'}</span> },
           { key: 'decided_by_name', label: 'Approver' },

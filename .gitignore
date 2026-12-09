@@ -9,6 +9,7 @@ node_modules/
 
 # Uploaded report files (kept on the server, never in git)
 server/uploads/
+server/inbox/
 
 # Build output
 dist/

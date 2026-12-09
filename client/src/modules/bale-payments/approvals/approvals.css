@@ -24,6 +24,10 @@
 .apr-detect__item strong { font-size: var(--text-lg, 1.125rem); }
 .apr-detect__item--skipped { border-style: dashed; opacity: .85; }
 
+.apr-note { padding: var(--space-3) var(--space-4) 0; font-size: var(--text-sm); color: var(--color-text-muted); }
+.apr-netting-apps { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-xs); white-space: nowrap; }
+.apr-netting-apps__reversed { text-decoration: line-through; color: var(--color-text-muted); }
+
 @media (max-width: 640px) {
   .apr-actions { flex-wrap: wrap; }
   .apr-reason { max-width: 220px; }

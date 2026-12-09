@@ -13,6 +13,8 @@ const TONES = {
   LOW: 'neutral', MEDIUM: 'warning', HIGH: 'danger', INFO: 'info', CRITICAL: 'danger',
   // bills
   RECEIVED: 'neutral', PENDING: 'neutral', PARTLY_BALED: 'info', ELIGIBLE: 'success', CONVERSION_PENDING: 'neutral', EXCEPTION: 'danger',
+  // netting proposals (BR-9)
+  PROPOSED: 'warning', ACTIVE: 'info', APPLIED: 'success', DISMISSED: 'neutral',
   // decisions
   APPROVE_FULL: 'success', APPROVE_PARTIAL: 'info', HOLD: 'warning', REJECT: 'danger',
 };

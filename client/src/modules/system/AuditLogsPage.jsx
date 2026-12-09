@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Download, RefreshCw, ScrollText, Lock } from 'lucide-react';
+import { Download, RefreshCw, ScrollText, Lock, ShieldCheck } from 'lucide-react';
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, Table } from '../../ui-kit';
 import api, { getErrorMessage } from '../../services/api';
 import usePagedList from '../bale-payments/shared/usePagedList';
@@ -9,6 +9,7 @@ import { formatDateTime, humanize } from '../bale-payments/shared/format';
 import AuditFilters, { EMPTY_FILTERS } from './audit/AuditFilters';
 import AuditDetailModal from './audit/AuditDetailModal';
 import ActorBadge from './audit/ActorBadge';
+import IntegrityResult from './audit/IntegrityResult';
 import './audit/auditLogs.css';
 
 const PAGE_SIZE = 25;
@@ -65,6 +66,8 @@ export default function AuditLogsPage() {
   const [optionsError, setOptionsError] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [integrity, setIntegrity] = useState(null); // { result, message } | { error }
   const [notice, setNotice] = useState(null); // { tone, title, text }
 
   const loadOptions = useCallback(async () => {
@@ -113,6 +116,19 @@ export default function AuditLogsPage() {
     }
   };
 
+  const onVerify = async () => {
+    setVerifying(true);
+    setIntegrity(null);
+    try {
+      const res = await api.get('/audit-logs/verify', { timeout: 60000 });
+      setIntegrity({ result: res.data.data, message: res.data.message });
+    } catch (err) {
+      setIntegrity({ error: getErrorMessage(err) });
+    } finally {
+      setVerifying(false);
+    }
+  };
+
   const hasFilters = Object.values(list.filters).some(Boolean);
 
   return (
@@ -125,11 +141,13 @@ export default function AuditLogsPage() {
         actions={(
           <>
             <Button variant="outline" icon={RefreshCw} onClick={refresh} loading={list.loading}>Refresh</Button>
+            <Button variant="outline" icon={ShieldCheck} onClick={onVerify} loading={verifying}>Verify integrity</Button>
             <Button icon={Download} onClick={onExport} loading={exporting} disabled={list.loading || !list.total}>Export CSV</Button>
           </>
         )}
       />
 
+      {integrity && <IntegrityResult {...integrity} onClose={() => setIntegrity(null)} onOpen={setSelectedId} />}
       {notice && (
         <Alert tone={notice.tone} title={notice.title} onClose={() => setNotice(null)}>{notice.text}</Alert>
       )}

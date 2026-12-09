@@ -4,6 +4,8 @@ import { addSearch, pagedQuery, parsePaging, parseSort } from '../../utils/pagin
 import { validate } from '../../utils/validate.js';
 import { writeAudit } from '../audit/audit.service.js';
 import { requireGrade, requireVendor, requireWarehouse } from '../inventory/references.service.js';
+import { billFacts, deriveStatus } from '../bale-payments/shared/bill-state.js';
+import { getBusinessRules } from '../bale-payments/shared/db-helpers.js';
 
 /** Statuses in which the Material In module may still edit a bill. Later statuses belong to FIFO / payments. */
 export const EDITABLE_BILL_STATUSES = ['RECEIVED', 'PENDING'];
@@ -17,7 +19,7 @@ const SELECT = `SELECT b.id, b.bill_no, b.bill_date, b.vendor_id, v.vendor_code,
                        b.warehouse_id, w.code AS warehouse_code, w.name AS warehouse_name,
                        b.grade_id, g.code AS grade_code, g.name AS grade_name,
                        b.received_qty, b.rejected_qty, b.accepted_qty, b.rate_per_kg, b.total_amount,
-                       b.status, b.hold_reason, b.zoho_bill_id, b.report_id, b.remarks, b.created_at, b.updated_at,
+                       b.status, b.status_reason, b.quality_deduction_pct, b.inferior_flag, b.hold_reason, b.zoho_bill_id, b.report_id, b.remarks, b.created_at, b.updated_at,
                        (SELECT COALESCE(SUM(a.qty), 0) FROM allocations a WHERE a.bill_id = b.id) AS allocated_qty
                   ${FROM}`;
 
@@ -75,15 +77,31 @@ export async function getBill(id) {
 /** Bill detail with downstream usage (read from the Bale Payments tables) and change history. */
 export async function getBillDetail(id) {
   const bill = await getBill(id);
-  const [allocations, payments, history] = await Promise.all([
+  const [allocations, payments, history, [facts], exceptions, nettings, rules] = await Promise.all([
     query(`SELECT a.id, a.qty, a.rate_per_kg, a.amount, a.is_locked, a.created_at, r.run_no, c.conversion_no
              FROM allocations a JOIN fifo_runs r ON r.id = a.run_id JOIN conversions c ON c.id = a.conversion_id
             WHERE a.bill_id = ? ORDER BY a.created_at`, [id]),
-    query('SELECT id, payment_ref, basis, qty, amount, status, released_at, paid_at FROM payments WHERE bill_id = ? ORDER BY released_at', [id]),
+    query(`SELECT id, payment_ref, basis, qty, gross_amount, quality_deduction, netted_amount, amount, approved_amount, status, reason, created_at, released_at, paid_at
+             FROM payments WHERE bill_id = ? ORDER BY created_at, id`, [id]),
     query(`SELECT id, actor_name, action, previous_value, new_value, created_at FROM audit_logs
             WHERE entity_type = 'purchase_bill' AND entity_id = ? ORDER BY created_at DESC, id DESC`, [String(id)]),
+    billFacts(null, { ids: [id] }),
+    query('SELECT id, exception_no, type, severity, status, reason, created_at FROM payment_exceptions WHERE bill_id = ? ORDER BY id DESC', [id]),
+    query('SELECT id, netting_no, qty, amount, applied_amount, status, reason FROM vendor_nettings WHERE bill_id = ? ORDER BY id DESC', [id]),
+    getBusinessRules(),
   ]);
-  return { ...bill, lock: lockReason(bill, allocations.length, payments.length), allocations, payments, history };
+  // FR-19: the quantities behind the status and the reason in plain words
+  let breakdown = null;
+  if (facts) {
+    const { status, reason } = deriveStatus(facts, { maxWait: rules.MAX_WAIT_DAYS?.value ?? null });
+    breakdown = {
+      status, reason, acceptedKg: facts.accepted, baledKg: facts.allocated, toleranceKg: facts.tolerance, advanceKg: Number(facts.advance),
+      coveredKg: facts.covered, nettedKg: Number(facts.netted), outstandingAdvanceKg: facts.outstanding, waitingKg: facts.waiting,
+      waitDays: facts.waitDays, pausedDays: facts.pausedDays, warehouseMode: facts.payment_mode,
+      qualityDeductionPct: Number(bill.quality_deduction_pct || 0), inferior: !!bill.inferior_flag,
+    };
+  }
+  return { ...bill, lock: lockReason(bill, allocations.length, payments.length), allocations, payments, history, breakdown, exceptions, nettings };
 }
 
 function lockReason(bill, allocationCount, paymentCount) {

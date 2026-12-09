@@ -1,21 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CirclePause, RefreshCw, ScanSearch, ShieldAlert, Wallet } from 'lucide-react';
+import { CirclePause, ListChecks, RefreshCw, ScanSearch, ShieldAlert, Wallet } from 'lucide-react';
 import { Alert, Badge, Button, Card, KpiCard, PageHeader, Tabs } from '../../ui-kit';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../services/api';
 import PaymentApprovalsTab from './approvals/PaymentApprovalsTab';
 import ExceptionsTab from './approvals/ExceptionsTab';
 import HistoryTab from './approvals/HistoryTab';
+import NettingTab from './approvals/NettingTab';
 import DetectResult from './approvals/DetectResult';
-import { detectExceptions, getMeta } from './approvals/approvalsApi';
+import { detectExceptions, getMeta, preparePayments } from './approvals/approvalsApi';
+import { exceptionTypeLabel } from './shared/labels';
 import './shared/shared.css';
 import './approvals/approvals.css';
 
 /**
- * Bale Payments › Approvals (owner: Jeeva). Three tabs on one screen:
- *  Payment approvals – FIFO payments awaiting approve full / partial / hold / reject
+ * Bale Payments › Approvals (owner: Jeeva). Four tabs on one screen:
+ *  Payment approvals – FIFO / exception / small-lot / purchase-based payments awaiting approve full / partial / hold / reject
  *  Exceptions        – rule-based cases raised by the Exceptions agent (block FIFO + approval)
+ *  Netting           – BR-9 proposals to net uncovered advances against the vendor's next bills
  *  Decision history  – every decision with approver, time, reason and amount
+ * "Prepare payments" runs Payment Prep (BR-6 small lots, BR-8 purchase-based lines, BR-9 netting proposals).
  * MD sees everything read-only (no decision buttons, no detection).
  */
 export default function ApprovalsPage() {
@@ -26,6 +30,7 @@ export default function ApprovalsPage() {
   const [metaLoading, setMetaLoading] = useState(true);
   const [detecting, setDetecting] = useState(false);
   const [detectResult, setDetectResult] = useState(null);
+  const [preparing, setPreparing] = useState(false);
   const [toast, setToast] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -66,6 +71,27 @@ export default function ApprovalsPage() {
     }
   };
 
+  const runPrepare = async () => {
+    setPreparing(true);
+    setToast(null);
+    try {
+      const res = await preparePayments();
+      const lines = (res.data.smallLots?.created?.length || 0) + (res.data.purchaseBased?.created?.length || 0);
+      const proposals = res.data.netting?.proposed?.length || 0;
+      setToast({
+        tone: lines || proposals ? 'success' : 'info',
+        text: `Payment Prep finished: ${res.message}. New lines wait in Payment approvals${proposals ? '; netting proposals wait in the Netting tab' : ''}.`,
+      });
+      if (proposals && !lines) setTab('netting');
+      else if (lines) setTab('payments');
+      onChanged();
+    } catch (err) {
+      setToast({ tone: 'danger', text: getErrorMessage(err) });
+    } finally {
+      setPreparing(false);
+    }
+  };
+
   const c = meta.counts;
   const unconfigured = meta.exceptionRules.filter((r) => !r.configured);
   const fmt = (v) => (c ? String(v ?? 0) : '—');
@@ -75,11 +101,13 @@ export default function ApprovalsPage() {
       <PageHeader
         module="Bale Payments"
         title="Approvals"
-        description="Decide FIFO payments and rule-based exceptions. Every hold, partial approval and rejection needs a reason."
+        description="Decide payments, rule-based exceptions and netting proposals. Every hold, partial approval and rejection needs a reason."
         badge={readOnly ? <Badge tone="info" dot>Read-only</Badge> : null}
         actions={(
           <>
             <Button variant="outline" icon={RefreshCw} onClick={onChanged} loading={metaLoading && !!c}>Refresh</Button>
+            {!readOnly && <Button variant="outline" icon={ListChecks} onClick={runPrepare} loading={preparing}
+              title="Prepare small-lot (BR-6) and purchase-based (BR-8) payment lines for approval, and propose netting (BR-9)">Prepare payments</Button>}
             {!readOnly && <Button icon={ScanSearch} onClick={runDetect} loading={detecting}>Detect exceptions</Button>}
           </>
         )}
@@ -97,7 +125,7 @@ export default function ApprovalsPage() {
 
       {unconfigured.length > 0 && !detectResult && (
         <Alert tone="info" title="Some exception checks are not configured">
-          {unconfigured.map((r) => `${r.type.replace(/_/g, ' ').toLowerCase()} (${r.rules.filter((x) => x.value == null).map((x) => x.key).join(', ')})`).join('; ')}
+          {unconfigured.map((r) => `${exceptionTypeLabel(r.type).toLowerCase()} (${r.rules.filter((x) => x.value == null).map((x) => x.key).join(', ')})`).join('; ')}
           {' '}– these checks are skipped until a value is set in Business rules.
         </Alert>
       )}
@@ -112,12 +140,14 @@ export default function ApprovalsPage() {
             tabs={[
               { value: 'payments', label: 'Payment approvals', count: c ? Number(c.pending_payments) + Number(c.on_hold_payments) : undefined },
               { value: 'exceptions', label: 'Exceptions', count: c ? Number(c.open_exceptions) + Number(c.on_hold_exceptions) : undefined },
+              { value: 'netting', label: 'Netting' },
               { value: 'history', label: 'Decision history' },
             ]}
           />
         </div>
         {tab === 'payments' && <PaymentApprovalsTab readOnly={readOnly} warehouses={meta.warehouses} onChanged={loadMeta} onToast={setToast} reloadKey={reloadKey} />}
         {tab === 'exceptions' && <ExceptionsTab readOnly={readOnly} warehouses={meta.warehouses} onChanged={loadMeta} onToast={setToast} reloadKey={reloadKey} />}
+        {tab === 'netting' && <NettingTab readOnly={readOnly} onChanged={loadMeta} onToast={setToast} reloadKey={reloadKey} />}
         {tab === 'history' && <HistoryTab reloadKey={reloadKey} />}
       </Card>
     </div>

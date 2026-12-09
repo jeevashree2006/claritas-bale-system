@@ -1,0 +1,13 @@
+@import '../bale-payments/shared/shared.css';
+/* Documents › Reports. Prefix rp- so nothing collides with other modules. */
+.rp-tabs { padding: var(--space-2) var(--space-4) 0; }
+.rp-body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
+.rp-controls { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; justify-content: space-between; }
+.rp-controls__fields { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
+.rp-controls__fields .field { min-width: 180px; }
+.rp-meta { font-size: var(--text-sm); color: var(--color-text-muted); }
+.rp-card .table th, .rp-card .table td { padding-left: var(--space-3); padding-right: var(--space-3); }
+.rp-over { color: var(--color-danger); font-weight: 700; }
+.rp-cell { display: block; min-width: 120px; }
+.rp-pct { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rp-saved-head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; justify-content: space-between; }

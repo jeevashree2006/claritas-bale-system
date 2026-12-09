@@ -6,6 +6,7 @@ import { validate } from '../../utils/validate.js';
 import { writeAudit } from '../audit/audit.service.js';
 import { getConfirmedRules } from '../settings/business-rules.service.js';
 import { requireGrade, requireMachine, requireWarehouse } from './references.service.js';
+import { onConversionPosted } from './conversion-monitor.service.js';
 
 export const CONVERSION_STATUS = { PENDING: 'PENDING_VERIFICATION', VERIFIED: 'VERIFIED', FLAGGED: 'FLAGGED' };
 
@@ -160,6 +161,7 @@ export async function createConversion(body, req) {
   });
   const created = await getConversionDetail(id);
   await writeAudit({ actorId: req.user.id, actorName: req.user.name, action: 'CONVERSION_RECORDED', entityType: 'conversion', entityId: id, newValue: auditFields(created) });
+  await onConversionPosted(d.warehouse_id, d.conversion_date, req.user); // BR-10: bills leave "Conversion pending"
   return created;
 }
 

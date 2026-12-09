@@ -110,7 +110,7 @@ export default function RunHistoryTab({ list, agents, readOnly, onOpen }) {
           onRowClick={(r) => onOpen(r.id)}
           empty={hasFilters
             ? <EmptyState compact title="No runs match these filters" description="Try a different agent, status or date range." />
-            : <EmptyState compact title="No agent runs yet" description="Every run of the six agents – what it did, what it flagged – appears here for review." />}
+            : <EmptyState compact title="No agent runs yet" description="Every run of the agents – what it did, what it flagged – appears here for review." />}
         />
       )}
       <Pagination page={list.page} pageSize={list.pageSize} total={list.total} onChange={list.setPage} />

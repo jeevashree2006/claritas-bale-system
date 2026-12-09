@@ -6,6 +6,7 @@ import ModuleTiles from './ModuleTiles';
 import MoneyOutKpis from './money-out/MoneyOutKpis';
 import EligibilityByWarehouse from './money-out/EligibilityByWarehouse';
 import RecentAlerts from './money-out/RecentAlerts';
+import BillStatusBoard from './money-out/BillStatusBoard';
 
 const FLOW = [
   { step: '1', title: 'Reports in', text: 'Zoho purchase + conversion reports loaded' },
@@ -57,6 +58,8 @@ export default function AdminDashboard() {
           ))}
         </ol>
       </Card>
+
+      <BillStatusBoard />
 
       <div className="grid grid--2">
         <EligibilityByWarehouse />

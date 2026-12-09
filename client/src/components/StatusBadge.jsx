@@ -18,6 +18,20 @@ const STATUS = {
   RELEASED: ['secondary', 'Released'],
   PAID: ['success', 'Paid'],
   ON_HOLD: ['warning', 'On hold'],
+  // payments / exceptions / nettings (shown on bill detail and vendor statement)
+  PENDING_APPROVAL: ['warning', 'Pending approval'],
+  APPROVED: ['info', 'Approved'],
+  REJECTED: ['danger', 'Rejected'],
+  OPEN: ['warning', 'Open'],
+  APPROVED_FULL: ['success', 'Approved (full)'],
+  APPROVED_PARTIAL: ['info', 'Approved (partial)'],
+  PROPOSED: ['warning', 'Proposed'],
+  APPLIED: ['success', 'Applied'],
+  DISMISSED: ['neutral', 'Dismissed'],
+  // vendor messages
+  DRAFT: ['warning', 'Draft'],
+  SENT: ['success', 'Sent'],
+  DISCARDED: ['neutral', 'Discarded'],
   // conversions
   PENDING_VERIFICATION: ['warning', 'Pending verification'],
   VERIFIED: ['success', 'Verified'],

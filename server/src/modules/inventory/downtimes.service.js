@@ -4,6 +4,7 @@ import { addSearch, pagedQuery, parsePaging } from '../../utils/paging.js';
 import { validate } from '../../utils/validate.js';
 import { writeAudit } from '../audit/audit.service.js';
 import { requireMachine } from './references.service.js';
+import { onDowntimeChanged } from './downtime-modes.service.js';
 
 /** Current time as 'YYYY-MM-DD HH:MM:SS' in IST – the app's business timezone. */
 export const nowIST = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
@@ -99,6 +100,7 @@ export async function declareDowntime(body, req) {
   );
   const row = await getDowntime(result.insertId);
   await writeAudit({ actorId: req.user.id, actorName: req.user.name, action: 'DOWNTIME_DECLARED', entityType: 'machine_downtime', entityId: row.id, newValue: JSON.stringify({ machine: machine.code, start_at: d.start_at, end_at: d.end_at, reason: d.reason }) });
+  await onDowntimeChanged(req.user); // BR-7/8: waiting clock + warehouse mode
   return row;
 }
 
@@ -120,6 +122,7 @@ export async function updateDowntime(id, body, req) {
     actorId: req.user.id, actorName: req.user.name, action: 'DOWNTIME_UPDATED', entityType: 'machine_downtime', entityId: id,
     previousValue: JSON.stringify({ start_at: before.start_at, end_at: before.end_at, reason: before.reason, description: before.description }), newValue: JSON.stringify(d),
   });
+  await onDowntimeChanged(req.user); // BR-7/8: waiting clock + warehouse mode
   return getDowntime(id);
 }
 
@@ -138,5 +141,6 @@ export async function resolveDowntime(id, body, req) {
     [endAt, req.user.id, nowIST(), d.resolution_note, id],
   );
   await writeAudit({ actorId: req.user.id, actorName: req.user.name, action: 'DOWNTIME_RESOLVED', entityType: 'machine_downtime', entityId: id, previousValue: 'ACTIVE', newValue: JSON.stringify({ status: 'RESOLVED', end_at: endAt, note: d.resolution_note }) });
+  await onDowntimeChanged(req.user); // BR-7/8: waiting clock + warehouse mode
   return getDowntime(id);
 }

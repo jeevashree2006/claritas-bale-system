@@ -7,6 +7,7 @@ import { writeAudit } from '../audit/audit.service.js';
 /* ------------------------------ Warehouses ------------------------------ */
 
 const WH_SELECT = `SELECT w.id, w.code, w.name, w.city, w.address, w.is_active, w.created_at, w.updated_at,
+                          w.supervisor_name, w.plant_manager_name, w.payment_mode, w.manual_since, w.manual_reason,
                           (SELECT COUNT(*) FROM machines m WHERE m.warehouse_id = w.id) AS machine_count,
                           (SELECT COUNT(*) FROM machine_downtimes d WHERE d.warehouse_id = w.id AND d.status = 'ACTIVE') AS active_downtime
                      FROM warehouses w`;
@@ -16,6 +17,8 @@ const WH_SCHEMA = {
   name: { type: 'string', required: true, max: 100, label: 'Warehouse name' },
   city: { type: 'string', required: true, max: 100, label: 'Location' },
   address: { type: 'string', max: 255, label: 'Address' },
+  supervisor_name: { type: 'string', max: 120, label: 'Warehouse supervisor' },       // receives missed-conversion alerts
+  plant_manager_name: { type: 'string', max: 120, label: 'Plant manager' },           // escalation point, declares downtime
 };
 
 const wh = (r) => r && { ...r, is_active: !!r.is_active };
@@ -45,7 +48,8 @@ async function assertWhCodeFree(code, exceptId = 0) {
 export async function createWarehouse(body, req) {
   const d = validate(body, WH_SCHEMA);
   await assertWhCodeFree(d.code);
-  const result = await query('INSERT INTO warehouses (code, name, city, address) VALUES (?, ?, ?, ?)', [d.code, d.name, d.city, d.address]);
+  const result = await query('INSERT INTO warehouses (code, name, city, address, supervisor_name, plant_manager_name) VALUES (?, ?, ?, ?, ?, ?)',
+    [d.code, d.name, d.city, d.address, d.supervisor_name ?? null, d.plant_manager_name ?? null]);
   await writeAudit({ actorId: req.user.id, actorName: req.user.name, action: 'WAREHOUSE_CREATED', entityType: 'warehouse', entityId: result.insertId, newValue: JSON.stringify(d) });
   return getWarehouse(result.insertId);
 }
@@ -54,10 +58,11 @@ export async function updateWarehouse(id, body, req) {
   const before = await getWarehouse(id);
   const d = validate(body, WH_SCHEMA);
   await assertWhCodeFree(d.code, id);
-  await query('UPDATE warehouses SET code = ?, name = ?, city = ?, address = ? WHERE id = ?', [d.code, d.name, d.city, d.address, id]);
+  await query('UPDATE warehouses SET code = ?, name = ?, city = ?, address = ?, supervisor_name = ?, plant_manager_name = ? WHERE id = ?',
+    [d.code, d.name, d.city, d.address, d.supervisor_name ?? null, d.plant_manager_name ?? null, id]);
   await writeAudit({
     actorId: req.user.id, actorName: req.user.name, action: 'WAREHOUSE_UPDATED', entityType: 'warehouse', entityId: id,
-    previousValue: JSON.stringify({ code: before.code, name: before.name, city: before.city, address: before.address }), newValue: JSON.stringify(d),
+    previousValue: JSON.stringify({ code: before.code, name: before.name, city: before.city, address: before.address, supervisor_name: before.supervisor_name, plant_manager_name: before.plant_manager_name }), newValue: JSON.stringify(d),
   });
   return getWarehouse(id);
 }

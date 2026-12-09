@@ -7,6 +7,12 @@ import { ApiError } from '../../utils/http.js';
 import { addSearch, pagedQuery, parsePaging } from '../../utils/paging.js';
 import { withTransaction } from '../../utils/tx.js';
 import { writeAudit } from '../audit/audit.service.js';
+import { createAlert } from '../system/agent-activity.service.js';
+import { onConversionPosted } from '../inventory/conversion-monitor.service.js';
+
+/** Audit actor for a person or for the Report Intake agent (req.user.agent) */
+const actorOf = (req) => ({ actorType: req.user?.agent ? 'AGENT' : 'USER', actorId: req.user?.id ?? null, actorName: req.user?.name || 'Report Intake Agent' });
+const SOURCE_BY_TYPE = { PURCHASE: 'ZOHO_BOOKS', CONVERSION: 'ZOHO_INVENTORY', QUALITY: 'ZOHO_INVENTORY' };
 import { parseReportFile } from './report-parsers.js';
 import { REPORT_TYPES, checkHeaders, typeFromDb, validateRows } from './report-validators.js';
 
@@ -80,7 +86,7 @@ export function templateCsv(type) {
 export async function uploadReport(file, body, req) {
   if (!file) throw new ApiError(400, 'Choose a CSV file to upload', { file: 'File is required' });
   const type = String(body?.report_type || '').toUpperCase();
-  if (!REPORT_TYPES[type]) throw new ApiError(400, 'Choose a report type: PURCHASE or CONVERSION', { report_type: 'Report type is required' });
+  if (!REPORT_TYPES[type]) throw new ApiError(400, 'Choose a report type: PURCHASE, CONVERSION or QUALITY', { report_type: 'Report type is required' });
 
   const hash = crypto.createHash('sha256').update(file.buffer).digest('hex');
   const [dup] = await query('SELECT id, file_name, uploaded_at FROM uploaded_reports WHERE file_hash = ?', [hash]);
@@ -95,10 +101,10 @@ export async function uploadReport(file, body, req) {
   const safeName = path.basename(file.originalname).slice(0, 200);
   const result = await query(
     `INSERT INTO uploaded_reports (file_name, report_type, source, file_hash, stored_path, file_size, status, uploaded_by)
-     VALUES (?, ?, 'MANUAL_UPLOAD', ?, ?, ?, 'UPLOADED', ?)`,
-    [safeName, REPORT_TYPES[type].dbType, hash, storedName, file.size, req.user.id],
+     VALUES (?, ?, ?, ?, ?, ?, 'UPLOADED', ?)`,
+    [safeName, REPORT_TYPES[type].dbType, req.user?.agent ? SOURCE_BY_TYPE[type] : 'MANUAL_UPLOAD', hash, storedName, file.size, req.user?.id ?? null],
   );
-  await writeAudit({ actorId: req.user.id, actorName: req.user.name, action: 'REPORT_UPLOADED', entityType: 'uploaded_report', entityId: result.insertId, newValue: JSON.stringify({ file: safeName, type }) });
+  await writeAudit({ ...actorOf(req), action: 'REPORT_UPLOADED', entityType: 'uploaded_report', entityId: result.insertId, newValue: JSON.stringify({ file: safeName, type }) });
   return validateReport(result.insertId, req, { audit: false });
 }
 
@@ -146,8 +152,16 @@ export async function validateReport(id, req, { audit = true } = {}) {
     );
   });
 
+  // FR-2 / AC-9: a malformed report alerts a person and loads nothing wrong
+  if (status === 'VALIDATION_FAILED' || count('INVALID') > 0) {
+    await createAlert({
+      level: status === 'VALIDATION_FAILED' ? 'CRITICAL' : 'WARNING', alertType: 'REPORT_VALIDATION', targetRole: 'MANAGEMENT',
+      message: `Report #${id} "${report.file_name}" ${status === 'VALIDATION_FAILED' ? 'failed validation' : `has ${count('INVALID')} invalid row(s)`}: ${note || 'see Documents › Uploaded Reports'}. Nothing invalid was loaded – please fix and re-upload.`,
+    });
+  }
+
   if (audit) {
-    await writeAudit({ actorId: req.user.id, actorName: req.user.name, action: 'REPORT_VALIDATED', entityType: 'uploaded_report', entityId: id, newValue: JSON.stringify({ status, total: results.length, valid, invalid: count('INVALID'), duplicate: count('DUPLICATE') }) });
+    await writeAudit({ ...actorOf(req), action: 'REPORT_VALIDATED', entityType: 'uploaded_report', entityId: id, newValue: JSON.stringify({ status, total: results.length, valid, invalid: count('INVALID'), duplicate: count('DUPLICATE') }) });
   }
   return getReport(id);
 }
@@ -175,7 +189,17 @@ export async function importReport(id, req) {
       let entityId = null;
       if (r.status === 'VALID') {
         const d = r.data;
-        if (report.type === 'PURCHASE') {
+        if (report.type === 'QUALITY') {
+          await conn.execute('UPDATE purchase_bills SET quality_deduction_pct = ?, inferior_flag = ?, quality_report_id = ? WHERE id = ?',
+            [d.deduction_pct, d.inferior_flag, id, d.bill_id]);
+          // BR-4: lines not yet approved are recalculated so the deduction applies before the amount is set
+          await conn.execute(
+            `UPDATE payments SET quality_deduction = ROUND(gross_amount * ? / 100, 2),
+                    amount = GREATEST(0, ROUND(gross_amount - ROUND(gross_amount * ? / 100, 2) - netted_amount, 2))
+              WHERE bill_id = ? AND status = 'PENDING_APPROVAL' AND gross_amount IS NOT NULL`,
+            [d.deduction_pct, d.deduction_pct, d.bill_id]);
+          entityId = d.bill_id;
+        } else if (report.type === 'PURCHASE') {
           const [res] = await conn.execute(
             `INSERT INTO purchase_bills (bill_no, bill_date, vendor_id, warehouse_id, grade_id, received_qty, rejected_qty, rate_per_kg, remarks, report_id)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -186,11 +210,11 @@ export async function importReport(id, req) {
           const [res] = await conn.execute(
             `INSERT INTO conversions (conversion_no, conversion_date, warehouse_id, machine_id, grade_id, loose_qty, baled_qty, operator_name, note, recorded_by, report_id, status)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_VERIFICATION')`,
-            [d.conversion_no, d.conversion_date, d.warehouse_id, d.machine_id, d.grade_id, d.loose_qty, d.baled_qty, d.operator_name, d.note, req.user.id, id],
+            [d.conversion_no, d.conversion_date, d.warehouse_id, d.machine_id, d.grade_id, d.loose_qty, d.baled_qty, d.operator_name, d.note, req.user?.id ?? null, id],
           );
           entityId = res.insertId;
           await conn.execute(`INSERT INTO conversion_verifications (conversion_id, action, note, acted_by) VALUES (?, 'SUBMITTED', ?, ?)`,
-            [entityId, `Imported from report #${id}`, req.user.id]);
+            [entityId, `Imported from report #${id}`, req.user?.id ?? null]);
         }
         n += 1;
       }
@@ -207,6 +231,10 @@ export async function importReport(id, req) {
     return n;
   });
 
-  await writeAudit({ actorId: req.user.id, actorName: req.user.name, action: 'REPORT_IMPORTED', entityType: 'uploaded_report', entityId: id, newValue: JSON.stringify({ imported, skipped: results.length - imported }) });
+  await writeAudit({ ...actorOf(req), action: 'REPORT_IMPORTED', entityType: 'uploaded_report', entityId: id, newValue: JSON.stringify({ imported, skipped: results.length - imported }) });
+  if (report.type === 'CONVERSION') {
+    const days = new Set(valid.map((r) => `${r.data.warehouse_id}|${r.data.conversion_date}`));
+    for (const k of days) { const [w, d] = k.split('|'); await onConversionPosted(Number(w), d, req.user); }
+  }
   return getReport(id);
 }

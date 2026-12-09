@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, Card } from '../../../ui-kit';
 import StatusBadge from '../shared/StatusBadge';
-import { humanize } from '../shared/format';
+import { exceptionTypeLabel } from '../shared/labels';
 
 /** Summary of the last "Detect exceptions" run, incl. rules that are not configured. */
 export default function DetectResult({ result, onClose }) {
@@ -13,7 +13,7 @@ export default function DetectResult({ result, onClose }) {
         <div className="apr-detect__grid">
           {result.byType.map((t) => (
             <div key={t.type} className={`apr-detect__item ${t.skipped ? 'apr-detect__item--skipped' : ''}`}>
-              <span className="text-muted">{humanize(t.type)}</span>
+              <span className="text-muted">{exceptionTypeLabel(t.type)}</span>
               {t.skipped ? <Badge tone="neutral">Not configured</Badge> : <strong>{t.created} new</strong>}
               {!t.skipped && <span className="mo-sub">{t.found} found · <StatusBadge status={t.severity} /></span>}
             </div>

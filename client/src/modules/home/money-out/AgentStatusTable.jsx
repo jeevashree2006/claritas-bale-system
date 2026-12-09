@@ -15,7 +15,7 @@ function ReviewBadge({ agent }) {
   return <Badge tone="success" dot>Reviewed</Badge>;
 }
 
-/** MD view: the six agents with their latest run, status and review state (read-only). */
+/** MD view: every agent with its latest run, status and review state (read-only). */
 export default function AgentStatusTable() {
   const { data, loading, error, reload } = useApi('/dashboard/money-out/agents');
 

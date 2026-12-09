@@ -2,8 +2,9 @@ import { query } from '../../config/db.js';
 import { ApiError } from '../../utils/http.js';
 import { writeAudit } from '../audit/audit.service.js';
 import {
-  BILL_STATUS, BLOCKING_EXCEPTION_STATUSES, DECISION, EXCEPTION_RULES, PAYMENT_STATUS,
+  ADVANCE_BASES, BILL_STATUS, BLOCKING_EXCEPTION_STATUSES, DECISION, EXCEPTION_RULES, PAYMENT_STATUS, round2,
 } from './shared/constants.js';
+import { auditBillChanges, billFacts, refreshBillStatuses, reverseNetting } from './shared/bill-state.js';
 import {
   auditActor, finalizeRef, getBusinessRules, paged, parsePaging, tempRef, withTransaction,
 } from './shared/db-helpers.js';
@@ -34,6 +35,8 @@ const blockingSql = `(SELECT COUNT(*) FROM payment_exceptions x WHERE x.bill_id 
 
 const PAYMENT_SELECT = `
   SELECT p.id, p.payment_ref, p.status, p.basis, p.qty, p.amount, p.approved_amount, p.approval_id,
+         p.gross_amount, p.quality_deduction, p.netted_amount, p.tolerance_qty, p.advance_covered_qty, p.reason, p.exception_id,
+         b.status_reason AS bill_status_reason,
          p.created_at, p.updated_at, DATEDIFF(CURDATE(), DATE(p.created_at)) AS age_days,
          p.run_id, r.run_no,
          p.bill_id, b.bill_no, b.bill_date, b.status AS bill_status, b.hold_reason, b.accepted_qty, b.rate_per_kg,
@@ -98,14 +101,6 @@ export async function getPayment(id) {
   return { ...payment, allocations, exceptions, history: await decisionHistory({ paymentId: payment.id }) };
 }
 
-/** Bill status to restore when a hold is lifted: derived from how much of the bill FIFO has allocated. */
-async function restoredBillStatus(conn, bill) {
-  const [[{ allocated }]] = await conn.query('SELECT COALESCE(SUM(qty), 0) AS allocated FROM allocations WHERE bill_id = ?', [bill.id]);
-  if (Number(allocated) >= Number(bill.accepted_qty)) return BILL_STATUS.ELIGIBLE;
-  if (Number(allocated) > 0) return BILL_STATUS.PARTLY_BALED;
-  return 'RECEIVED';
-}
-
 export async function decidePayment(id, body, user) {
   const { decision, reason, amount } = parseDecision(body);
 
@@ -132,8 +127,28 @@ export async function decidePayment(id, body, user) {
       throw new ApiError(400, `Partial amount must be less than the payment amount (₹${payAmount}). Use Approve full instead.`);
     }
 
+    // An advance (small lot / purchase-based) never pays for kg that bales or another payment already cover
+    let capNote = null;
+    if (approving && ADVANCE_BASES.includes(pay.basis)) {
+      const [f] = await billFacts(conn, { ids: [pay.bill_id] });
+      const available = round2((f?.waiting || 0) + Number(pay.qty));
+      if (available <= 0) {
+        throw new ApiError(409, `Bill ${bill.bill_no} has no unbaled kg left to pay in advance (bales or another payment cover it). Reject this payment instead.`);
+      }
+      if (available < Number(pay.qty) - 0.005) {
+        const ratio = available / Number(pay.qty);
+        const newAmount = round2(payAmount * ratio);
+        await conn.query('UPDATE payments SET qty = ?, amount = ?, gross_amount = ROUND(gross_amount * ?, 2), quality_deduction = ROUND(quality_deduction * ?, 2) WHERE id = ?',
+          [available, newAmount, ratio, ratio, pay.id]);
+        capNote = `Reduced from ${Number(pay.qty)} kg to ${available} kg because bales arrived for the rest`;
+        pay.qty = available;
+        pay.amount = newAmount;
+      }
+    }
+    const payAmountNow = Number(pay.amount);
+
     const newStatus = DECISION_TO_STATUS[decision];
-    const approvedAmount = decision === DECISION.APPROVE_FULL ? payAmount : decision === DECISION.APPROVE_PARTIAL ? amount : null;
+    const approvedAmount = decision === DECISION.APPROVE_FULL ? payAmountNow : decision === DECISION.APPROVE_PARTIAL ? Math.min(amount, payAmountNow) : null;
     const decisionAmount = approvedAmount ?? 0;
 
     const [ins] = await conn.query(
@@ -147,18 +162,18 @@ export async function decidePayment(id, body, user) {
       [newStatus, approvedAmount, ins.insertId, pay.id, ...DECIDABLE],
     );
 
-    let billStatus = bill.status;
     if (decision === DECISION.HOLD) {
-      billStatus = BILL_STATUS.ON_HOLD;
-      await conn.query('UPDATE purchase_bills SET status = ?, hold_reason = ? WHERE id = ?', [billStatus, reason.slice(0, 255), bill.id]);
-    } else if (bill.status === BILL_STATUS.ON_HOLD) {
-      // hold lifted (approved or rejected): bill goes back to its allocation status
-      billStatus = await restoredBillStatus(conn, bill);
-      await conn.query('UPDATE purchase_bills SET status = ?, hold_reason = NULL WHERE id = ?', [billStatus, bill.id]);
+      await conn.query('UPDATE purchase_bills SET hold_reason = ? WHERE id = ?', [reason.slice(0, 255), bill.id]);
     }
+    if (decision === DECISION.REJECT) await reverseNetting(conn, pay.id); // BR-9: netted amount is recovered later instead
+    if (capNote) await conn.query("UPDATE payments SET reason = LEFT(CONCAT(COALESCE(reason, ''), '; ', ?), 600) WHERE id = ?", [capNote, pay.id]);
 
-    return { pay, bill, ref, newStatus, approvedAmount, billStatus };
+    // Bill status is derived from the quantities (hold, approved, released …) – never set by hand
+    const statusChanges = await refreshBillStatuses(conn, [bill.id]);
+    const [[after]] = await conn.query('SELECT status FROM purchase_bills WHERE id = ?', [bill.id]);
+    return { pay, bill, ref, newStatus, approvedAmount, billStatus: after.status, statusChanges };
   });
+  await auditBillChanges(result.statusChanges, user);
 
   await writeAudit({
     ...auditActor(user), action: `PAYMENT_${decision}`, entityType: 'payment', entityId: result.pay.id,

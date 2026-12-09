@@ -38,9 +38,24 @@ function useStatusToggle(urlFor, onDone) {
 }
 
 /* ------------------------------ Warehouses ------------------------------ */
+/** 'Manual mode' badge (with reason) for warehouses paid outside the bale/FIFO flow. */
+function PaymentModeBadge({ w, showSince }) {
+  if (w.payment_mode !== 'MANUAL') return showSince ? <Badge tone="neutral">Bale-based</Badge> : null;
+  return (
+    <span title={w.manual_reason || 'Manual payment mode'}>
+      <Badge tone="warning" dot>Manual mode</Badge>
+      {w.manual_reason && <div className="text-xs text-muted" style={{ whiteSpace: 'normal' }}>{w.manual_reason}</div>}
+      {showSince && w.manual_since && <div className="text-xs text-muted">Since {formatDateTime(w.manual_since)}</div>}
+    </span>
+  );
+}
+
 function WarehouseFormModal({ warehouse, onClose, onSaved }) {
   const isEdit = !!warehouse?.id;
-  const form = useForm({ code: warehouse?.code || '', name: warehouse?.name || '', city: warehouse?.city || '', address: warehouse?.address || '' });
+  const form = useForm({
+    code: warehouse?.code || '', name: warehouse?.name || '', city: warehouse?.city || '', address: warehouse?.address || '',
+    supervisor_name: warehouse?.supervisor_name || '', plant_manager_name: warehouse?.plant_manager_name || '',
+  });
   const toast = useToast();
   const save = async () => {
     const res = await form.submit(() => (isEdit ? api.put(`/warehouses/${warehouse.id}`, form.values) : api.post('/warehouses', form.values)));
@@ -56,6 +71,10 @@ function WarehouseFormModal({ warehouse, onClose, onSaved }) {
           <Input label="Warehouse name *" {...form.field('name')} />
           <Input label="Location (city) *" {...form.field('city')} />
           <Textarea label="Address" rows={2} className="form-grid__full" {...form.field('address')} />
+          <Input label="Warehouse supervisor" placeholder="Name" {...form.field('supervisor_name')}
+            hint="Alerted when the day's conversion is not posted by the cutoff." />
+          <Input label="Plant manager" placeholder="Name" {...form.field('plant_manager_name')}
+            hint="Escalation point if the conversion is still missing." />
         </div>
       </div>
     </Modal>
@@ -74,6 +93,9 @@ function WarehouseDetailModal({ id, onClose }) {
             { label: 'Status', value: <StatusBadge status={w.is_active ? 'ACTIVE' : 'INACTIVE'} /> },
             { label: 'Location', value: w.city },
             { label: 'Machines', value: w.machine_count },
+            { label: 'Warehouse supervisor', value: w.supervisor_name || <span className="text-muted">Not set</span> },
+            { label: 'Plant manager', value: w.plant_manager_name || <span className="text-muted">Not set</span> },
+            { label: 'Payment mode', value: <PaymentModeBadge w={w} showSince /> },
             { label: 'Address', value: w.address, wide: true },
           ]} />
           <h3 className="section-heading">Machines</h3>
@@ -107,8 +129,11 @@ function WarehousesTab() {
         {list.error && <div style={{ padding: 'var(--space-4)' }}><Alert tone="danger">{list.error}</Alert></div>}
         <Table loading={list.loading} rows={list.items} onRowClick={(w) => setViewing(w.id)} columns={[
           { key: 'code', label: 'Code', render: (w) => <strong className="mono">{w.code}</strong> },
-          { key: 'name', label: 'Name' },
+          { key: 'name', label: 'Name', render: (w) => <div>{w.name}{w.payment_mode === 'MANUAL' && <div><PaymentModeBadge w={w} /></div>}</div> },
           { key: 'city', label: 'Location' },
+          { key: 'people', label: 'Supervisor / plant manager', render: (w) => (
+            <div>{w.supervisor_name || <span className="text-muted">—</span>}<div className="text-xs text-muted">{w.plant_manager_name || '—'}</div></div>
+          ) },
           { key: 'machine_count', label: 'Machines', align: 'right' },
           { key: 'active_downtime', label: 'Machines down', align: 'right', render: (w) => (w.active_downtime > 0 ? <Badge tone="danger">{w.active_downtime}</Badge> : 0) },
           { key: 'status', label: 'Status', render: (w) => <StatusBadge status={w.is_active ? 'ACTIVE' : 'INACTIVE'} /> },

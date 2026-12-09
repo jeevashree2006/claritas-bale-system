@@ -9,10 +9,13 @@ import {
   FIFO_BILL_STATUSES,
   FIFO_CONVERSION_STATUSES,
   FIFO_LOCK_NAME,
+  FIFO_SKIP_BILL_STATUSES,
+  PAYMENT_BASIS,
   PAYMENT_STATUS,
   round2,
 } from './shared/constants.js';
-import { auditActor, finalizeRef, paged, tempRef } from './shared/db-helpers.js';
+import { auditActor, finalizeRef, getBusinessRules, paged, tempRef } from './shared/db-helpers.js';
+import { auditBillChanges, billFacts, insertPayment, refreshBillStatuses } from './shared/bill-state.js';
 
 /**
  * FIFO Allocation (owner: Jeeva – Money Out).
@@ -27,6 +30,9 @@ export const RUN_STATUSES = Object.values(RUN_STATUS);
 const inList = (arr) => arr.map((v) => `'${v}'`).join(', ');
 const BILL_OK = inList(FIFO_BILL_STATUSES);
 const CONV_OK = inList(FIFO_CONVERSION_STATUSES);
+const BILL_SKIP = inList(FIFO_SKIP_BILL_STATUSES);
+const ALLOC_SQL = (b) => `COALESCE((SELECT SUM(a.qty) FROM allocations a WHERE a.bill_id = ${b}.id), 0)`;
+const TOL_SQL = (b) => `COALESCE((SELECT SUM(p.tolerance_qty) FROM payments p WHERE p.bill_id = ${b}.id AND p.basis = 'FIFO' AND p.status <> 'REJECTED'), 0)`;
 const EXC_BLOCK = inList(BLOCKING_EXCEPTION_STATUSES);
 
 const billNotBlocked = (alias) =>
@@ -57,34 +63,46 @@ async function resolveScope({ warehouseId, gradeId }) {
   return { warehouse, grade, label: parts.length ? parts.join(' / ') : 'ALL' };
 }
 
-/** Allocates inside the open transaction on `conn`. Returns totals and per-bill payments. */
-async function allocate(conn, runId, { warehouseId, gradeId }) {
+/**
+ * Allocates inside the open transaction on `conn` (FRD §6):
+ *  1. take baled kg from conversions not yet allocated (verified, not blocked by an exception)
+ *  2. rejected material is already out (accepted = received − rejected, BR-12)
+ *  3. open bills oldest first, per warehouse + grade (BR-1)
+ *  4. give each bill baled kg up to its remaining kg until the stock runs out
+ *  5. a shortfall within the shrinkage tolerance counts as fully baled (BR-3)
+ *  6. kg already paid in advance are covered, not paid twice; quality deductions (BR-4) and
+ *     netting (BR-9) are applied; each payment line carries its reason (FR-19)
+ * Released allocations are never touched – new allocations only add (FR-10).
+ */
+async function allocate(conn, runId, { warehouseId, gradeId, tolerancePct }) {
   const where = [];
   const params = [];
   if (warehouseId) { where.push('b.warehouse_id = ?'); params.push(warehouseId); }
   if (gradeId) { where.push('b.grade_id = ?'); params.push(gradeId); }
   const scopeSql = where.length ? `AND ${where.join(' AND ')}` : '';
 
-  // Groups that have open bills (bill-driven: a group without bills has nothing to pay)
+  // Groups that have bills with kg still to be baled (bill-driven: a group without bills has nothing to pay)
   const [groups] = await conn.query(
     `SELECT DISTINCT b.warehouse_id, b.grade_id
        FROM purchase_bills b
-      WHERE b.status IN (${BILL_OK}) ${scopeSql}
+      WHERE b.status NOT IN (${BILL_SKIP}) ${scopeSql}
+        AND b.accepted_qty - ${ALLOC_SQL('b')} - ${TOL_SQL('b')} > 0
       ORDER BY b.warehouse_id, b.grade_id`,
     params,
   );
 
-  const totals = { totalQty: 0, totalAmount: 0, groupsProcessed: 0, billsTouched: 0, conversionsUsed: 0, waitingKg: 0 };
+  const totals = { totalQty: 0, totalAmount: 0, groupsProcessed: 0, billsTouched: 0, conversionsUsed: 0, waitingKg: 0, toleranceKg: 0, coveredKg: 0, nettedAmount: 0, qualityDeduction: 0 };
   const usedConversions = new Set();
   const payments = [];
+  const touchedBills = [];
 
   for (const g of groups) {
     // Lock the group's open bills so no other writer changes them mid-run
     const [bills] = await conn.query(
-      `SELECT b.id, b.bill_no, b.rate_per_kg, b.accepted_qty,
-              b.accepted_qty - COALESCE((SELECT SUM(a.qty) FROM allocations a WHERE a.bill_id = b.id), 0) AS remaining
+      `SELECT b.id, b.bill_no, b.vendor_id, b.rate_per_kg, b.accepted_qty, b.quality_deduction_pct,
+              b.accepted_qty - ${ALLOC_SQL('b')} - ${TOL_SQL('b')} AS remaining
          FROM purchase_bills b
-        WHERE b.warehouse_id = ? AND b.grade_id = ? AND b.status IN (${BILL_OK}) AND ${billNotBlocked('b')}
+        WHERE b.warehouse_id = ? AND b.grade_id = ? AND b.status NOT IN (${BILL_SKIP}) AND ${billNotBlocked('b')}
         ORDER BY b.bill_date, b.id
         FOR UPDATE`,
       [g.warehouse_id, g.grade_id],
@@ -92,6 +110,7 @@ async function allocate(conn, runId, { warehouseId, gradeId }) {
     const openBills = bills.filter((b) => round2(b.remaining) > 0);
     if (!openBills.length) continue;
     totals.groupsProcessed += 1;
+    const facts = new Map((await billFacts(conn, { ids: openBills.map((b) => b.id) })).map((f) => [f.id, f]));
 
     const [convs] = await conn.query(
       `SELECT c.id, c.conversion_no,
@@ -106,48 +125,75 @@ async function allocate(conn, runId, { warehouseId, gradeId }) {
 
     let ci = 0;
     for (const bill of openBills) {
+      const accepted = num(bill.accepted_qty);
+      const tolLimit = tolerancePct != null ? round2(accepted * tolerancePct / 100) : 0;
       let remaining = round2(bill.remaining);
       let billQty = 0;
-      let billAmount = 0;
-      while (remaining > 0 && ci < stock.length) {
-        const conv = stock[ci];
-        const qty = round2(Math.min(remaining, conv.available));
-        if (qty > 0) {
-          await conn.query(
-            'INSERT INTO allocations (run_id, conversion_id, bill_id, qty, rate_per_kg) VALUES (?, ?, ?, ?, ?)',
-            [runId, conv.id, bill.id, qty, bill.rate_per_kg],
-          );
-          billQty = round2(billQty + qty);
-          billAmount = round2(billAmount + round2(qty * num(bill.rate_per_kg)));
-          remaining = round2(remaining - qty);
-          conv.available = round2(conv.available - qty);
-          usedConversions.add(conv.id);
+      const sources = [];
+      if (!(tolLimit > 0 && remaining <= tolLimit)) {
+        while (remaining > 0 && ci < stock.length) {
+          const conv = stock[ci];
+          const qty = round2(Math.min(remaining, conv.available));
+          if (qty > 0) {
+            await conn.query(
+              'INSERT INTO allocations (run_id, conversion_id, bill_id, qty, rate_per_kg) VALUES (?, ?, ?, ?, ?)',
+              [runId, conv.id, bill.id, qty, bill.rate_per_kg],
+            );
+            billQty = round2(billQty + qty);
+            remaining = round2(remaining - qty);
+            conv.available = round2(conv.available - qty);
+            usedConversions.add(conv.id);
+            sources.push(`${conv.conversion_no} ${qty} kg`);
+          }
+          if (conv.available <= 0) ci += 1;
         }
-        if (conv.available <= 0) ci += 1;
       }
-      if (billQty > 0) {
-        const [r] = await conn.query(
-          `INSERT INTO payments (payment_ref, bill_id, run_id, basis, qty, amount, status) VALUES (?, ?, ?, 'FIFO', ?, ?, ?)`,
-          [tempRef(), bill.id, runId, billQty, billAmount, PAYMENT_STATUS.PENDING_APPROVAL],
-        );
-        const ref = await finalizeRef(conn, { table: 'payments', column: 'payment_ref', prefix: 'PAY', id: r.insertId });
-        const newStatus = remaining <= 0 ? BILL_STATUS.ELIGIBLE : BILL_STATUS.PARTLY_BALED;
-        await conn.query('UPDATE purchase_bills SET status = ? WHERE id = ?', [newStatus, bill.id]);
-        payments.push({ billId: bill.id, billNo: bill.bill_no, paymentRef: ref, qty: billQty, amount: billAmount, billStatus: newStatus });
+      // BR-3: shortfall within tolerance counts as baled (only once the bill has some baled kg)
+      const alreadyBaled = round2(accepted - num(bill.remaining));
+      let toleranceQty = 0;
+      if (remaining > 0 && tolLimit > 0 && remaining <= tolLimit && (alreadyBaled + billQty) > 0) {
+        toleranceQty = remaining;
+        remaining = 0;
+      }
+      const payableQty = round2(billQty + toleranceQty);
+      if (payableQty <= 0) { totals.waitingKg = round2(totals.waitingKg + remaining); continue; }
+
+      const f = facts.get(bill.id);
+      const covered = round2(Math.min(payableQty, f?.outstanding || 0));
+      const netQty = round2(payableQty - covered);
+      touchedBills.push(bill.id);
+      totals.toleranceKg = round2(totals.toleranceKg + toleranceQty);
+      totals.coveredKg = round2(totals.coveredKg + covered);
+
+      if (netQty > 0 || toleranceQty > 0) {
+        const parts = [];
+        if (billQty > 0) parts.push(`Baled: ${billQty} kg allocated FIFO (oldest bill first) from ${sources.join(', ')}`);
+        if (toleranceQty > 0) parts.push(`${toleranceQty} kg shortfall within the ${tolerancePct}% shrinkage tolerance counted as baled (BR-3)`);
+        if (covered > 0) parts.push(`${covered} kg were already paid in advance and are not paid again`);
+        parts.push(remaining > 0 ? `${remaining} kg still waiting for bales` : 'bill fully baled');
+        const pay = await insertPayment(conn, {
+          bill, basis: PAYMENT_BASIS.FIFO, qty: netQty, toleranceQty, coveredQty: covered, runId, reason: parts.join('; '),
+        });
+        payments.push({ billId: bill.id, billNo: bill.bill_no, paymentRef: pay.paymentRef, qty: netQty, amount: pay.amount, toleranceQty, coveredQty: covered });
         totals.billsTouched += 1;
-        totals.totalQty = round2(totals.totalQty + billQty);
-        totals.totalAmount = round2(totals.totalAmount + billAmount);
+        totals.totalQty = round2(totals.totalQty + netQty);
+        totals.totalAmount = round2(totals.totalAmount + pay.amount);
+        totals.nettedAmount = round2(totals.nettedAmount + pay.netted);
+        totals.qualityDeduction = round2(totals.qualityDeduction + pay.quality);
       }
       totals.waitingKg = round2(totals.waitingKg + remaining);
     }
   }
   totals.conversionsUsed = usedConversions.size;
-  return { totals, payments };
+  return { totals, payments, touchedBills };
 }
 
 export async function runFifo({ user, warehouseId = null, gradeId = null }) {
   await assertAgentEnabled(AGENT.FIFO_ALLOCATION, 'FIFO allocation');
   const scope = await resolveScope({ warehouseId, gradeId });
+  const rules = await getBusinessRules();
+  const tolerancePct = rules.SHRINKAGE_TOLERANCE_PCT?.value ?? null;
+  let statusChanges = [];
   const conn = await db.getConnection();
   let locked = false;
   let runId = null;
@@ -171,7 +217,8 @@ export async function runFifo({ user, warehouseId = null, gradeId = null }) {
     let result;
     await conn.beginTransaction();
     try {
-      result = await allocate(conn, runId, { warehouseId, gradeId });
+      result = await allocate(conn, runId, { warehouseId, gradeId, tolerancePct });
+      statusChanges = await refreshBillStatuses(conn, result.touchedBills, { maxWait: rules.MAX_WAIT_DAYS?.value ?? null });
       const t = result.totals;
       await conn.query(
         `UPDATE fifo_runs
@@ -192,7 +239,11 @@ export async function runFifo({ user, warehouseId = null, gradeId = null }) {
       throw new ApiError(500, `FIFO run ${runNo} failed and was rolled back`);
     }
 
+    await auditBillChanges(statusChanges, user);
     const t = result.totals;
+    if (tolerancePct == null) {
+      await createAlert({ agentRunId, level: 'INFO', alertType: 'RULE_NOT_CONFIGURED', message: `FIFO run ${runNo}: SHRINKAGE_TOLERANCE_PCT is not confirmed – no bill was closed within tolerance (BR-3).` });
+    }
     const summary = t.billsTouched
       ? `FIFO run ${runNo} (${scope.label}): ${t.totalQty} kg allocated to ${t.billsTouched} bill(s) from ${t.conversionsUsed} conversion(s), ₹${t.totalAmount} waiting approval.`
       : `FIFO run ${runNo} (${scope.label}): no new baled stock to allocate.`;
@@ -310,8 +361,8 @@ export async function getPreview() {
               SUM(b.accepted_qty - COALESCE(a.q, 0)) AS open_kg
          FROM purchase_bills b
          LEFT JOIN (SELECT bill_id, SUM(qty) AS q FROM allocations GROUP BY bill_id) a ON a.bill_id = b.id
-        WHERE b.status IN (${BILL_OK}) AND ${billNotBlocked('b')}
-          AND b.accepted_qty - COALESCE(a.q, 0) > 0
+        WHERE b.status NOT IN (${BILL_SKIP}) AND ${billNotBlocked('b')}
+          AND b.accepted_qty - COALESCE(a.q, 0) - ${TOL_SQL('b')} > 0
         GROUP BY b.warehouse_id, b.grade_id`,
     ),
     query(
@@ -319,8 +370,8 @@ export async function getPreview() {
               SUM(b.accepted_qty - COALESCE(a.q, 0)) AS blocked_kg
          FROM purchase_bills b
          LEFT JOIN (SELECT bill_id, SUM(qty) AS q FROM allocations GROUP BY bill_id) a ON a.bill_id = b.id
-        WHERE b.status IN (${BILL_OK}) AND NOT ${billNotBlocked('b')}
-          AND b.accepted_qty - COALESCE(a.q, 0) > 0
+        WHERE b.status NOT IN (${BILL_SKIP}) AND NOT ${billNotBlocked('b')}
+          AND b.accepted_qty - COALESCE(a.q, 0) - ${TOL_SQL('b')} > 0
         GROUP BY b.warehouse_id, b.grade_id`,
     ),
     query(

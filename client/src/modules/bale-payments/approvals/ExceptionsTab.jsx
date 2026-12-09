@@ -7,6 +7,7 @@ import Pagination from '../shared/Pagination';
 import StatusBadge from '../shared/StatusBadge';
 import exportCsv from '../shared/exportCsv';
 import { formatINR, formatKg, humanize } from '../shared/format';
+import { exceptionTypeLabel } from '../shared/labels';
 import DecisionButtons from './DecisionButtons';
 import DecisionDialog from './DecisionDialog';
 import ExceptionDetail from './ExceptionDetail';
@@ -34,7 +35,9 @@ export default function ExceptionsTab({ readOnly, warehouses, onChanged, onToast
     const e = dialog.exception;
     try {
       const res = await decideException(e.id, { decision, reason, amount });
-      onToast?.({ tone: 'success', text: `${e.exception_no}: ${humanize(decision)} recorded (${humanize(res.data.status)}).` });
+      const pay = res.data.payment; // paying exceptions (max wait, downtime, small lot) create a payment when approved
+      const payText = pay ? ` Payment ${pay.paymentRef || pay.payment_ref} created for ${formatINR(pay.amount)} (${formatKg(pay.qty)}) – ready to release in Payment List.` : '';
+      onToast?.({ tone: 'success', text: `${e.exception_no}: ${humanize(decision)} recorded (${humanize(res.data.status)}).${payText}` });
     } catch (err) {
       throw new Error(getErrorMessage(err));
     }
@@ -45,11 +48,13 @@ export default function ExceptionsTab({ readOnly, warehouses, onChanged, onToast
 
   const columns = [
     { key: 'exception_no', label: 'Exception', render: (r) => <span className="apr-ref">{r.exception_no}</span> },
-    { key: 'type', label: 'Type', render: (r) => <>{humanize(r.type)}<span className="mo-sub">{r.rule_key || ''}</span></> },
+    { key: 'type', label: 'Type', render: (r) => <>{exceptionTypeLabel(r.type)}<span className="mo-sub">{r.rule_key || ''}</span></> },
     { key: 'severity', label: 'Severity', render: (r) => <StatusBadge status={r.severity} /> },
-    { key: 'ref', label: 'Bill / conversion', render: (r) => (r.bill_no
-      ? <>{r.bill_no}<span className="mo-sub">{r.vendor_name}</span></>
-      : <>{r.conversion_no || '—'}<span className="mo-sub">{r.yield_pct != null ? `yield ${r.yield_pct} %` : ''}</span></>) },
+    { key: 'ref', label: 'Bill / conversion', render: (r) => {
+      if (r.bill_no) return <>{r.bill_no}<span className="mo-sub">{r.vendor_name}</span></>;
+      if (r.conversion_no) return <>{r.conversion_no}<span className="mo-sub">{r.yield_pct != null ? `yield ${r.yield_pct} %` : ''}</span></>;
+      return r.vendor_name ? <>{r.vendor_name}<span className="mo-sub">Vendor {r.vendor_code}</span></> : '—';
+    } },
     { key: 'wh', label: 'WH', render: (r) => r.warehouse_code || '—' },
     { key: 'reason', label: 'Reason', render: (r) => <span className="apr-reason apr-clamp" title={r.reason}>{r.reason}</span> },
     { key: 'qty', label: 'Qty', align: 'right', render: (r) => <span className="mo-num">{formatKg(r.qty)}</span> },
@@ -70,14 +75,14 @@ export default function ExceptionsTab({ readOnly, warehouses, onChanged, onToast
         <Select label="Status" value={list.filters.status} onChange={(e) => list.setFilter('status', e.target.value)}
           options={[{ value: UNRESOLVED, label: 'Unresolved' }, { value: '', label: 'All statuses' }, ...EXCEPTION_STATUSES.map((s) => ({ value: s, label: humanize(s) }))]} />
         <Select label="Type" placeholder="All types" value={list.filters.type} onChange={(e) => list.setFilter('type', e.target.value)}
-          options={EXCEPTION_TYPES.map((t) => ({ value: t, label: humanize(t) }))} />
+          options={EXCEPTION_TYPES.map((t) => ({ value: t, label: exceptionTypeLabel(t) }))} />
         <Select label="Severity" placeholder="All severities" value={list.filters.severity} onChange={(e) => list.setFilter('severity', e.target.value)}
           options={SEVERITIES.map((s) => ({ value: s, label: humanize(s) }))} />
         <Select label="Warehouse" placeholder="All warehouses" value={list.filters.warehouse} onChange={(e) => list.setFilter('warehouse', e.target.value)}
           options={warehouses.map((w) => ({ value: String(w.id), label: `${w.code} · ${w.name}` }))} />
         <Button variant="outline" icon={Download} disabled={!list.rows.length} style={{ flex: '0 0 auto' }}
           onClick={() => exportCsv('exceptions.csv', list.rows, [
-            { key: 'exception_no', label: 'Exception' }, { key: 'type', label: 'Type' }, { key: 'severity', label: 'Severity' },
+            { key: 'exception_no', label: 'Exception' }, { label: 'Type', value: (r) => exceptionTypeLabel(r.type) }, { key: 'severity', label: 'Severity' },
             { key: 'bill_no', label: 'Bill' }, { key: 'conversion_no', label: 'Conversion' }, { key: 'vendor_name', label: 'Vendor' },
             { key: 'warehouse_code', label: 'Warehouse' }, { key: 'qty', label: 'Qty (kg)' }, { key: 'amount', label: 'Amount' },
             { key: 'status', label: 'Status' }, { key: 'reason', label: 'Reason' },

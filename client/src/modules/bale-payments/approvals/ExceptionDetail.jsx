@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Modal, PageLoader } from '../../../ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import StatusBadge from '../shared/StatusBadge';
-import { formatDate, formatDateTime, formatINR, formatKg, formatNumber, humanize } from '../shared/format';
+import { formatDate, formatDateTime, formatINR, formatKg, formatNumber } from '../shared/format';
+import { exceptionTypeLabel } from '../shared/labels';
 import DecisionButtons from './DecisionButtons';
 import DecisionTimeline from './DecisionTimeline';
 import { getException, isDecidable } from './approvalsApi';
@@ -28,7 +29,7 @@ export default function ExceptionDetail({ exceptionId, readOnly, onClose, onDeci
       footer={e && !readOnly && isDecidable(e.status) ? <DecisionButtons onDecide={(d) => onDecide(d, e)} size="md" /> : null}>
       {state.loading && !e ? <PageLoader /> : state.error ? <Alert tone="danger">{state.error}</Alert> : e && (
         <div className="apr-detail">
-          <Alert tone={e.severity === 'HIGH' ? 'danger' : e.severity === 'MEDIUM' ? 'warning' : 'info'} title={humanize(e.type)}>
+          <Alert tone={e.severity === 'HIGH' ? 'danger' : e.severity === 'MEDIUM' ? 'warning' : 'info'} title={exceptionTypeLabel(e.type)}>
             {e.reason}
             {e.suggested_action && <><br /><strong>Suggested:</strong> {e.suggested_action}</>}
           </Alert>

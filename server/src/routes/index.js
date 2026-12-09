@@ -19,6 +19,10 @@ import userRoutes from '../modules/settings/users.routes.js';
 import businessRuleRoutes from '../modules/settings/business-rules.routes.js';
 import agentRoutes from '../modules/system/agents.routes.js';
 import auditRoutes from '../modules/audit/audit.routes.js';
+import conversionCheckRoutes from '../modules/inventory/conversion-monitor.routes.js';
+import nettingRoutes from '../modules/bale-payments/netting.routes.js';
+import { statementRouter, messagesRouter } from '../modules/purchases/vendor-comm.routes.js';
+import analyticsRoutes from '../modules/analytics/analytics.routes.js';
 
 const api = Router();
 
@@ -49,5 +53,10 @@ api.use('/users', userRoutes);                    // Settings
 api.use('/business-rules', businessRuleRoutes);
 api.use('/agents', agentRoutes);                  // System
 api.use('/audit-logs', auditRoutes);
+api.use('/conversion-checks', conversionCheckRoutes); // Inventory › Conversion Monitor
+api.use('/netting', nettingRoutes);                 // Bale Payments › Netting + Payment Prep
+api.use('/vendor-statements', statementRouter);     // Purchases › Vendor Statement
+api.use('/vendor-messages', messagesRouter);        // Purchases › Vendor Messages
+api.use('/analytics', analyticsRoutes);             // Reports
 
 export default api;

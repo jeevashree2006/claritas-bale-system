@@ -8,6 +8,7 @@ import AgentCards from './agents/AgentCards';
 import RunHistoryTab from './agents/RunHistoryTab';
 import AlertsTab from './agents/AlertsTab';
 import RunDetailModal from './agents/RunDetailModal';
+import DailyCyclePanel from './agents/DailyCyclePanel';
 import '../bale-payments/shared/shared.css';
 import './agents/agents.css';
 
@@ -82,7 +83,7 @@ export default function AgentMonitoringPage() {
         title="Agent Monitoring"
         description={readOnly
           ? 'Review what each automation agent did and flagged. Open a run to record your review.'
-          : 'Monitor the six automation agents, their run history and the alerts they raise.'}
+          : 'Monitor the automation agents, the daily cycle, their run history and the alerts they raise.'}
         actions={(
           <>
             <Button variant="outline" icon={RefreshCw} onClick={() => refreshAll()} loading={loadingAny && !generating}>Refresh</Button>
@@ -105,6 +106,8 @@ export default function AgentMonitoringPage() {
         <h2 className="section-title">Agents</h2>
         <AgentCards agents={agents.rows} loading={agents.loading} error={agents.error} canEdit={canEdit} onChanged={refreshAll} />
       </section>
+
+      <DailyCyclePanel canEdit={canEdit} onChanged={refreshAll} />
 
       <Card flush>
         <div style={{ padding: 'var(--space-2) var(--space-4) 0' }}>

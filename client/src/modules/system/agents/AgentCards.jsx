@@ -6,7 +6,7 @@ import { formatDateTime } from '../../bale-payments/shared/format';
 import ConfirmDialog from '../../bale-payments/shared/ConfirmDialog';
 import './agents.css';
 
-/** The six agents as cards: last run, run counts, open alerts and (Admin) an enable switch. */
+/** The agents as cards: last run, run counts, open alerts and (Admin) an enable switch. */
 export default function AgentCards({ agents, loading, error, canEdit, onChanged }) {
   const [pending, setPending] = useState(null); // agent being disabled (needs confirmation)
   const [busyId, setBusyId] = useState(null);

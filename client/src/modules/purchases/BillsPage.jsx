@@ -11,10 +11,12 @@ import useApi from '../../hooks/useApi';
 import useForm from '../../hooks/useForm';
 import useLookups from '../../hooks/useLookups';
 import api from '../../services/api';
-import { formatDate, formatDateTime, formatINR, formatKg, todayIST } from '../../utils/format';
+import { formatDate, formatDateTime, formatINR, formatKg, formatPct, todayIST } from '../../utils/format';
 import './BillsPage.css';
 
-const STATUS_TABS = ['', 'RECEIVED', 'PENDING', 'ELIGIBLE', 'ON_HOLD', 'PAID'].map((s) => ({ value: s, label: s ? statusLabel(s) : 'All' }));
+const STATUS_TABS = ['', 'RECEIVED', 'PENDING', 'PARTLY_BALED', 'CONVERSION_PENDING', 'EXCEPTION', 'ELIGIBLE', 'ON_HOLD', 'RELEASED', 'PAID'].map((s) => ({ value: s, label: s ? statusLabel(s) : 'All' }));
+const BASIS_LABEL = { FIFO: 'FIFO (baled)', EXCEPTION: 'Exception', SMALL_LOT: 'Small lot', PURCHASE_BASED: 'Purchase based' };
+const MODE_LABEL = { FIFO: 'FIFO (pay as baled)', PURCHASE_BASED: 'Purchase based', SMALL_LOT: 'Small lot' };
 const EMPTY = { bill_no: '', bill_date: todayIST(), vendor_id: '', warehouse_id: '', grade_id: '', received_qty: '', rejected_qty: '0', rate_per_kg: '', remarks: '' };
 
 /** Same formulas as the server (and the generated columns in MySQL). */
@@ -134,6 +136,65 @@ function BillDetailModal({ billId, onClose, onEdit, onRejected }) {
           </div>
           {b.remarks && <DetailList items={[{ label: 'Remarks', value: b.remarks, wide: true }]} />}
 
+          {b.breakdown && <WhyStatus k={b.breakdown} />}
+
+          {b.exceptions?.length > 0 && (
+            <>
+              <h3 className="section-heading">Exceptions</h3>
+              <Card flush>
+                <Table rows={b.exceptions} columns={[
+                  { key: 'exception_no', label: 'Exception', render: (e) => <span className="mono">{e.exception_no}</span> },
+                  { key: 'type', label: 'Type', render: (e) => String(e.type || '').replace(/_/g, ' ').toLowerCase() },
+                  { key: 'severity', label: 'Severity' },
+                  { key: 'status', label: 'Status', render: (e) => <StatusBadge status={e.status} /> },
+                  { key: 'reason', label: 'Reason', render: (e) => <span className="bill-wrap">{e.reason || '—'}</span> },
+                ]} />
+              </Card>
+            </>
+          )}
+
+          <h3 className="section-heading">Payments</h3>
+          <Card flush>
+            <Table rows={b.payments || []} columns={[
+              { key: 'payment_ref', label: 'Payment', render: (p) => <span className="mono">{p.payment_ref}</span> },
+              { key: 'basis', label: 'Basis', render: (p) => BASIS_LABEL[p.basis] || p.basis },
+              { key: 'qty', label: 'Qty', align: 'right', render: (p) => formatKg(p.qty) },
+              { key: 'gross_amount', label: 'Gross', align: 'right', render: (p) => formatINR(p.gross_amount ?? p.amount) },
+              { key: 'deductions', label: 'Deductions', align: 'right', render: (p) => (
+                Number(p.quality_deduction) > 0 || Number(p.netted_amount) > 0 ? (
+                  <span className="bill-deductions">
+                    {Number(p.quality_deduction) > 0 && <span>quality −{formatINR(p.quality_deduction)}</span>}
+                    {Number(p.netted_amount) > 0 && <span>netted −{formatINR(p.netted_amount)}</span>}
+                  </span>
+                ) : <span className="text-muted">—</span>
+              ) },
+              { key: 'amount', label: 'Payable', align: 'right', render: (p) => (
+                <span>
+                  <strong>{formatINR(p.approved_amount ?? p.amount)}</strong>
+                  {p.approved_amount != null && Number(p.approved_amount) !== Number(p.amount) && <div className="text-xs text-muted">proposed {formatINR(p.amount)}</div>}
+                </span>
+              ) },
+              { key: 'status', label: 'Status', render: (p) => <StatusBadge status={p.status} /> },
+              { key: 'reason', label: 'Reason', render: (p) => <span className="bill-wrap">{p.reason || '—'}</span> },
+            ]} empty={<p className="text-muted" style={{ padding: 'var(--space-4)' }}>No payments yet.</p>} />
+          </Card>
+
+          {b.nettings?.length > 0 && (
+            <>
+              <h3 className="section-heading">Nettings</h3>
+              <Card flush>
+                <Table rows={b.nettings} columns={[
+                  { key: 'netting_no', label: 'Netting', render: (n) => <span className="mono">{n.netting_no}</span> },
+                  { key: 'qty', label: 'Qty', align: 'right', render: (n) => formatKg(n.qty) },
+                  { key: 'amount', label: 'Amount', align: 'right', render: (n) => formatINR(n.amount) },
+                  { key: 'applied_amount', label: 'Recovered', align: 'right', render: (n) => formatINR(n.applied_amount) },
+                  { key: 'status', label: 'Status', render: (n) => <StatusBadge status={n.status} /> },
+                  { key: 'reason', label: 'Reason', render: (n) => <span className="bill-wrap">{n.reason || '—'}</span> },
+                ]} />
+              </Card>
+            </>
+          )}
+
           <h3 className="section-heading">FIFO allocations</h3>
           <Card flush>
             <Table rows={b.allocations} columns={[
@@ -157,6 +218,41 @@ function BillDetailModal({ billId, onClose, onEdit, onRejected }) {
         </div>
       )}
     </Modal>
+  );
+}
+
+/** FR-19: the reason behind the bill status and the quantities it is derived from. */
+function WhyStatus({ k }) {
+  const tone = { EXCEPTION: 'danger', ON_HOLD: 'warning', CONVERSION_PENDING: 'warning', PENDING: 'warning' }[k.status] || 'info';
+  const qty = [
+    ['Accepted', k.acceptedKg],
+    ['Baled (FIFO)', k.baledKg],
+    ['Tolerance', k.toleranceKg],
+    ['Advance paid', k.advanceKg],
+    ['Covered', k.coveredKg],
+    ['Netted', k.nettedKg],
+    ['Advance outstanding', k.outstandingAdvanceKg],
+    ['Waiting', k.waitingKg],
+  ];
+  return (
+    <div className={`bill-why bill-why--${tone}`}>
+      <div className="bill-why__head">
+        <span>Why this status</span>
+        <StatusBadge status={k.status} />
+      </div>
+      <p className="bill-why__reason">{k.reason || 'No reason recorded.'}</p>
+      <div className="bill-why__qty">
+        {qty.map(([label, v]) => (
+          <div key={label}><span>{label}</span><strong className={label === 'Waiting' && Number(v) > 0 ? 'text-warning' : ''}>{formatKg(v)}</strong></div>
+        ))}
+      </div>
+      <p className="text-xs text-muted">
+        Waiting {k.waitDays ?? 0} day(s){k.pausedDays ? ` (clock paused ${k.pausedDays} day(s))` : ''}
+        {' · '}Warehouse mode: {MODE_LABEL[k.warehouseMode] || k.warehouseMode || '—'}
+        {k.qualityDeductionPct > 0 && <> · Quality deduction {formatPct(k.qualityDeductionPct)}</>}
+        {k.inferior && <> · <span className="text-danger">Inferior material</span></>}
+      </p>
+    </div>
   );
 }
 
@@ -194,7 +290,12 @@ export default function BillsPage() {
     { key: 'rejected_qty', label: 'Rejected', align: 'right', render: (b) => (b.rejected_qty > 0 ? <span className="text-danger">{formatKg(b.rejected_qty)}</span> : formatKg(0)) },
     { key: 'accepted_qty', label: 'Accepted', align: 'right', render: (b) => <strong>{formatKg(b.accepted_qty)}</strong> },
     { key: 'total_amount', label: 'Amount', align: 'right', render: (b) => formatINR(b.total_amount) },
-    { key: 'status', label: 'Status', render: (b) => <StatusBadge status={b.status} /> },
+    {
+      key: 'status', label: 'Status', render: (b) => {
+        const reason = b.status_reason || (b.status === 'ON_HOLD' ? b.hold_reason : null);
+        return <div><StatusBadge status={b.status} />{reason && <div className="text-xs text-muted bill-status-reason" title={reason}>{reason}</div>}</div>;
+      },
+    },
     {
       key: 'actions', label: '', align: 'right', render: (b) => (
         <RowActions>

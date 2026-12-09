@@ -17,6 +17,7 @@
 .mo-dash__nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mo-dash__nowrap .mo-sub { margin-top: var(--space-1); }
 .mo-dash__agent { display: block; min-width: 110px; }
+.mo-dash__toggle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .mo-dash__card .table th, .mo-dash__card .table td { padding-left: var(--space-3); padding-right: var(--space-3); }
 @media (max-width: 639px) {
   .mo-dash__kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }

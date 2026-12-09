@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Download, RefreshCw, Send, Wallet } from 'lucide-react';
+import { CalendarCheck, CheckCircle2, Download, RefreshCw, Send, Wallet } from 'lucide-react';
 import { Alert, Button, Card, EmptyState, Input, PageHeader, SearchBar, Select, Table, Tabs } from '../../ui-kit';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../services/api';
@@ -9,6 +9,8 @@ import ConfirmDialog from './shared/ConfirmDialog';
 import StatusBadge from './shared/StatusBadge';
 import exportCsv from './shared/exportCsv';
 import { formatDate, formatDateTime, formatINR, formatKg } from './shared/format';
+import { BasisCell } from './shared/BasisBadge';
+import { PAYMENT_BASES } from './shared/labels';
 import PaymentDetailModal from './payments/PaymentDetailModal';
 import { exportPayments, getPaymentFilters, getPaymentSummary, markPaid, releaseBatch, releasePayment } from './payments/paymentsApi';
 import './shared/shared.css';
@@ -25,11 +27,12 @@ const EMPTY_TEXT = {
   APPROVED: { title: 'Nothing waiting for release', description: 'Payments appear here once they are approved in Approvals.' },
   RELEASED: { title: 'No released payments', description: 'Released payments wait here until Finance records the Zoho payment reference.' },
   PAID: { title: 'No paid payments yet', description: 'Mark a released payment as paid with its Zoho Books payment reference.' },
-  ALL: { title: 'No payments found', description: 'Payments are created by FIFO runs and decided in Approvals.' },
+  ALL: { title: 'No payments found', description: 'Payments are created by FIFO runs, approved exceptions and Payment Prep, and decided in Approvals.' },
 };
 
 const CSV_COLUMNS = [
   { key: 'payment_ref', label: 'Payment ref' },
+  { label: 'Basis', value: (r) => PAYMENT_BASES[r.basis]?.label || r.basis },
   { key: 'bill_no', label: 'Bill no' },
   { key: 'vendor_name', label: 'Vendor' },
   { key: 'vendor_code', label: 'Vendor code' },
@@ -41,13 +44,14 @@ const CSV_COLUMNS = [
   { key: 'released_at', label: 'Released at' },
   { key: 'zoho_payment_ref', label: 'Zoho payment ref' },
   { key: 'paid_at', label: 'Paid at' },
+  { key: 'reason', label: 'Why this amount' },
 ];
 
 const today = () => new Date().toISOString().slice(0, 10);
 
 export default function PaymentListPage() {
   const { readOnly } = useAuth();
-  const list = usePagedList('/payments', { status: 'APPROVED', search: '', warehouseId: '', from: '', to: '' });
+  const list = usePagedList('/payments', { status: 'APPROVED', search: '', warehouseId: '', from: '', to: '', today: '' });
   const { setFilter, filters } = list;
 
   const [counts, setCounts] = useState(null);
@@ -63,14 +67,14 @@ export default function PaymentListPage() {
 
   // Tab counts + totals: the list endpoint returns them (ignoring the status tab, respecting the other
   // filters). usePagedList keeps only rows/total, so ask for them with a 1-row request whenever the list reloads.
-  const { search, warehouseId, from, to } = filters;
+  const { search, warehouseId, from, to, today: todayOnly } = filters;
   useEffect(() => {
     let alive = true;
-    getPaymentSummary({ status: 'ALL', search, warehouseId, from, to })
+    getPaymentSummary({ status: 'ALL', search, warehouseId, from, to, today: todayOnly })
       .then((d) => { if (alive) { setCounts(d.counts); setAmounts(d.amounts); } })
       .catch(() => { if (alive) { setCounts(null); setAmounts(null); } });
     return () => { alive = false; };
-  }, [search, warehouseId, from, to, list.rows]);
+  }, [search, warehouseId, from, to, todayOnly, list.rows]);
 
   useEffect(() => {
     getPaymentFilters().then((d) => setWarehouses(d.warehouses || [])).catch(() => setWarehouses([]));
@@ -149,7 +153,8 @@ export default function PaymentListPage() {
     }]),
     { key: 'payment_ref', label: 'Payment', render: (r) => (
       <span><button type="button" className="pl-link" onClick={() => setDetailId(r.id)}>{r.payment_ref}</button>
-        <span className="mo-sub">{r.basis}{r.run_no ? ` · ${r.run_no}` : ''}</span></span>) },
+        {r.run_no && <span className="mo-sub">{r.run_no}</span>}</span>) },
+    { key: 'basis', label: 'Basis / why', render: (r) => <BasisCell row={r} /> },
     { key: 'vendor', label: 'Vendor', render: (r) => <span>{r.vendor_name}<span className="mo-sub">{r.vendor_code}</span></span> },
     { key: 'bill', label: 'Bill', render: (r) => <span className="pl-nowrap">{r.bill_no}<span className="mo-sub">{formatDate(r.bill_date)}</span></span> },
     { key: 'wh', label: 'WH / grade', render: (r) => <span className="pl-nowrap">{r.warehouse_code} · {r.grade_code}</span> },
@@ -174,9 +179,9 @@ export default function PaymentListPage() {
   ];
 
   const tabs = TABS.map((t) => ({ ...t, count: counts ? counts[t.value] ?? 0 : undefined }));
-  const hasFilters = filters.search || filters.warehouseId || filters.from || filters.to;
+  const hasFilters = filters.search || filters.warehouseId || filters.from || filters.to || filters.today;
   const emptyText = hasFilters
-    ? { title: 'No payments match these filters', description: 'Clear the search, warehouse or dates to see more.' }
+    ? { title: 'No payments match these filters', description: 'Clear the search, warehouse, dates or the Today filter to see more.' }
     : EMPTY_TEXT[filters.status];
 
   return (
@@ -225,8 +230,11 @@ export default function PaymentListPage() {
             <Input label="From" type="date" value={filters.from} max={filters.to || undefined} onChange={(e) => setFilter('from', e.target.value)} />
             <Input label="To" type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => setFilter('to', e.target.value)} />
           </div>
+          <Button variant={filters.today ? 'primary' : 'outline'} icon={CalendarCheck} aria-pressed={!!filters.today} style={{ flex: '0 0 auto' }}
+            title="Today's list for Finance: approved and waiting release, or prepared / released today"
+            onClick={() => setFilter('today', filters.today ? '' : '1')}>Today</Button>
           {hasFilters && (
-            <Button variant="ghost" onClick={() => { setSearchText(''); ['search', 'warehouseId', 'from', 'to'].forEach((k) => setFilter(k, '')); }}>Clear</Button>
+            <Button variant="ghost" onClick={() => { setSearchText(''); ['search', 'warehouseId', 'from', 'to', 'today'].forEach((k) => setFilter(k, '')); }}>Clear</Button>
           )}
         </div>
 

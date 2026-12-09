@@ -3,6 +3,7 @@ import { ApiError } from '../../utils/http.js';
 import { writeAudit } from '../audit/audit.service.js';
 import { PAYMENT_STATUS, BILL_STATUS, BLOCKING_EXCEPTION_STATUSES, round2 } from './shared/constants.js';
 import { withTransaction, parsePaging, paged, auditActor } from './shared/db-helpers.js';
+import { auditBillChanges, refreshBillStatuses } from './shared/bill-state.js';
 
 /**
  * Bale Payments › Payment List (owner: Jeeva).
@@ -22,6 +23,8 @@ const PAYABLE_SQL = 'COALESCE(p.approved_amount, p.amount)';
 
 const SELECT_SQL = `
   SELECT p.id, p.payment_ref, p.bill_id, p.run_id, p.basis, p.qty, p.amount, p.approved_amount,
+         p.gross_amount, p.quality_deduction, p.netted_amount, p.tolerance_qty, p.advance_covered_qty, p.reason, p.exception_id,
+         b.status_reason AS bill_status_reason,
          ${PAYABLE_SQL} AS payable_amount, p.status, p.approval_id,
          p.released_by, ur.name AS released_by_name, p.released_at,
          p.paid_by, up.name AS paid_by_name, p.paid_at, p.zoho_payment_ref,
@@ -70,6 +73,11 @@ function buildFilters(q = {}, { withStatus = true } = {}) {
     const like = `%${search}%`;
     where.push('(v.name LIKE ? OR v.vendor_code LIKE ? OR b.bill_no LIKE ? OR p.payment_ref LIKE ? OR p.zoho_payment_ref LIKE ?)');
     params.push(like, like, like, like, like);
+  }
+
+  // "Today's list" for Finance: approved and waiting release, or prepared / released today
+  if (String(q.today || '') === '1') {
+    where.push(`(p.status = 'APPROVED' OR DATE(COALESCE(p.released_at, p.created_at)) = CURDATE())`);
   }
 
   if (q.warehouseId) {
@@ -194,6 +202,18 @@ export async function releasePayment(id, user) {
     if (!p) throw new ApiError(404, 'Payment not found');
     if (p.status !== PAYMENT_STATUS.APPROVED) throw new ApiError(409, releaseConflictMessage(p));
 
+    // BR-11 / FR-15: the person who approved (the payment or its exception) cannot also release it
+    const [approvers] = await conn.query(
+      `SELECT DISTINCT a.decided_by, u.name FROM approvals a JOIN users u ON u.id = a.decided_by
+        WHERE a.decision IN ('APPROVE_FULL','APPROVE_PARTIAL')
+          AND (a.payment_id = ? OR a.id = (SELECT approval_id FROM payments WHERE id = ?)
+               OR a.exception_id = (SELECT exception_id FROM payments WHERE id = ?))`,
+      [id, id, id],
+    );
+    if (approvers.some((a) => a.decided_by === user.id)) {
+      throw new ApiError(403, `You approved ${p.payment_ref}, so you cannot also release it (BR-11). Another person must release it.`);
+    }
+
     const [bills] = await conn.query('SELECT id, bill_no, status FROM purchase_bills WHERE id = ? FOR UPDATE', [p.bill_id]);
     const bill = bills[0];
 
@@ -212,11 +232,14 @@ export async function releasePayment(id, user) {
       ? await conn.query('UPDATE allocations SET is_locked = 1 WHERE run_id = ? AND bill_id = ? AND is_locked = 0', [p.run_id, p.bill_id])
       : await conn.query('UPDATE allocations SET is_locked = 1 WHERE bill_id = ? AND is_locked = 0', [p.bill_id]);
 
-    await conn.query('UPDATE purchase_bills SET status = ? WHERE id = ?', [BILL_STATUS.RELEASED, p.bill_id]);
+    // Bill becomes RELEASED only when nothing is left to pay; a partly baled bill stays open for later bales
+    const statusChanges = await refreshBillStatuses(conn, [p.bill_id]);
+    const [[billAfter]] = await conn.query('SELECT status FROM purchase_bills WHERE id = ?', [p.bill_id]);
 
     const [after] = await conn.query(`SELECT id, payment_ref, status, ${PAYABLE_SQL.replace(/p\./g, '')} AS payable_amount, released_at FROM payments WHERE id = ?`, [id]);
-    return { payment: after[0], bill, lockedAllocations: locked.affectedRows };
+    return { payment: after[0], bill, lockedAllocations: locked.affectedRows, statusChanges, billStatus: billAfter.status };
   });
+  await auditBillChanges(result.statusChanges, user);
 
   await writeAudit({
     ...auditActor(user),
@@ -225,7 +248,7 @@ export async function releasePayment(id, user) {
     entityId: id,
     previousValue: JSON.stringify({ status: PAYMENT_STATUS.APPROVED, billStatus: result.bill.status }),
     newValue: JSON.stringify({
-      status: PAYMENT_STATUS.RELEASED, billStatus: BILL_STATUS.RELEASED, paymentRef: result.payment.payment_ref, billNo: result.bill.bill_no,
+      status: PAYMENT_STATUS.RELEASED, billStatus: result.billStatus, paymentRef: result.payment.payment_ref, billNo: result.bill.bill_no,
       amount: result.payment.payable_amount, lockedAllocations: result.lockedAllocations,
     }),
   });
@@ -291,10 +314,12 @@ export async function markPaid(id, { zohoPaymentRef, paidAt } = {}, user) {
     if (upd.affectedRows === 0) throw new ApiError(409, `${p.payment_ref} was already marked paid`);
 
     const [bills] = await conn.query('SELECT bill_no, status FROM purchase_bills WHERE id = ? FOR UPDATE', [p.bill_id]);
-    await conn.query('UPDATE purchase_bills SET status = ? WHERE id = ?', [BILL_STATUS.PAID, p.bill_id]);
+    const statusChanges = await refreshBillStatuses(conn, [p.bill_id]);
+    const [[billAfter]] = await conn.query('SELECT status FROM purchase_bills WHERE id = ?', [p.bill_id]);
     const [after] = await conn.query('SELECT id, payment_ref, status, zoho_payment_ref, paid_at FROM payments WHERE id = ?', [id]);
-    return { payment: after[0], bill: bills[0] };
+    return { payment: after[0], bill: bills[0], statusChanges, billStatus: billAfter.status };
   });
+  await auditBillChanges(result.statusChanges, user);
 
   await writeAudit({
     ...auditActor(user),
@@ -303,7 +328,7 @@ export async function markPaid(id, { zohoPaymentRef, paidAt } = {}, user) {
     entityId: id,
     previousValue: JSON.stringify({ status: PAYMENT_STATUS.RELEASED, billStatus: result.bill.status }),
     newValue: JSON.stringify({
-      status: PAYMENT_STATUS.PAID, billStatus: BILL_STATUS.PAID, paymentRef: result.payment.payment_ref, billNo: result.bill.bill_no,
+      status: PAYMENT_STATUS.PAID, billStatus: result.billStatus, paymentRef: result.payment.payment_ref, billNo: result.bill.bill_no,
       zohoPaymentRef: ref, paidAt: result.payment.paid_at,
     }),
   });

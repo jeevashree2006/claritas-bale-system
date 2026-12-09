@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Modal, PageLoader, Table } from '../../../ui-kit';
 import { getErrorMessage } from '../../../services/api';
 import StatusBadge from '../shared/StatusBadge';
-import { formatDate, formatINR, formatKg, formatNumber, humanize } from '../shared/format';
+import { formatDate, formatINR, formatKg, formatNumber } from '../shared/format';
+import { exceptionTypeLabel } from '../shared/labels';
+import AmountBreakdown from '../shared/AmountBreakdown';
+import BasisBadge from '../shared/BasisBadge';
 import DecisionButtons from './DecisionButtons';
 import DecisionTimeline from './DecisionTimeline';
 import { getPayment, isDecidable } from './approvalsApi';
@@ -44,8 +47,11 @@ export default function PaymentApprovalDetail({ paymentId, readOnly, onClose, on
             <div><dt>Vendor</dt><dd>{p.vendor_name} <span className="mo-sub">{p.vendor_code}</span></dd></div>
             <div><dt>Warehouse / grade</dt><dd>{p.warehouse_code} · {p.grade_code}</dd></div>
             <div><dt>Accepted / rate</dt><dd>{formatKg(p.accepted_qty)} @ {formatINR(p.rate_per_kg)}</dd></div>
+            <div><dt>Basis</dt><dd><BasisBadge basis={p.basis} /></dd></div>
             <div><dt>FIFO run</dt><dd>{p.run_no || '—'}</dd></div>
           </dl>
+
+          <AmountBreakdown payment={p} />
 
           <section>
             <h3 className="apr-section-title">Allocation lines</h3>
@@ -69,7 +75,7 @@ export default function PaymentApprovalDetail({ paymentId, readOnly, onClose, on
               <Table
                 columns={[
                   { key: 'exception_no', label: 'Exception' },
-                  { key: 'type', label: 'Type', render: (r) => humanize(r.type) },
+                  { key: 'type', label: 'Type', render: (r) => exceptionTypeLabel(r.type) },
                   { key: 'severity', label: 'Severity', render: (r) => <StatusBadge status={r.severity} /> },
                   { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
                 ]}

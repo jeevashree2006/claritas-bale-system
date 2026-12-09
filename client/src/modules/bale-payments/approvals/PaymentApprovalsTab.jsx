@@ -7,6 +7,7 @@ import Pagination from '../shared/Pagination';
 import StatusBadge from '../shared/StatusBadge';
 import exportCsv from '../shared/exportCsv';
 import { formatDate, formatINR, formatKg, humanize } from '../shared/format';
+import { BasisCell } from '../shared/BasisBadge';
 import DecisionButtons from './DecisionButtons';
 import DecisionDialog from './DecisionDialog';
 import PaymentApprovalDetail from './PaymentApprovalDetail';
@@ -44,7 +45,8 @@ export default function PaymentApprovalsTab({ readOnly, warehouses, onChanged, o
   };
 
   const columns = [
-    { key: 'payment_ref', label: 'Payment', render: (r) => <><span className="apr-ref">{r.payment_ref}</span><span className="mo-sub">{r.run_no || 'No FIFO run'}</span></> },
+    { key: 'payment_ref', label: 'Payment', render: (r) => <><span className="apr-ref">{r.payment_ref}</span><span className="mo-sub">{r.run_no || (r.basis === 'FIFO' ? 'No FIFO run' : '')}</span></> },
+    { key: 'basis', label: 'Basis / why', render: (r) => <BasisCell row={r} /> },
     { key: 'bill_no', label: 'Bill', render: (r) => <>{r.bill_no}<span className="mo-sub">{formatDate(r.bill_date)}</span></> },
     { key: 'vendor_name', label: 'Vendor', render: (r) => <>{r.vendor_name}<span className="mo-sub">{r.vendor_code}</span></> },
     { key: 'wh', label: 'WH / grade', render: (r) => `${r.warehouse_code} · ${r.grade_code}` },
@@ -75,10 +77,10 @@ export default function PaymentApprovalsTab({ readOnly, warehouses, onChanged, o
           options={warehouses.map((w) => ({ value: String(w.id), label: `${w.code} · ${w.name}` }))} />
         <Button variant="outline" icon={Download} disabled={!list.rows.length} style={{ flex: '0 0 auto' }}
           onClick={() => exportCsv('payment-approvals.csv', list.rows, [
-            { key: 'payment_ref', label: 'Payment' }, { key: 'bill_no', label: 'Bill' }, { key: 'vendor_name', label: 'Vendor' },
+            { key: 'payment_ref', label: 'Payment' }, { key: 'basis', label: 'Basis' }, { key: 'bill_no', label: 'Bill' }, { key: 'vendor_name', label: 'Vendor' },
             { key: 'warehouse_code', label: 'Warehouse' }, { key: 'grade_code', label: 'Grade' }, { key: 'qty', label: 'Qty (kg)' },
             { key: 'amount', label: 'Amount' }, { key: 'approved_amount', label: 'Approved amount' }, { key: 'status', label: 'Status' },
-            { key: 'open_exceptions', label: 'Open exceptions' },
+            { key: 'open_exceptions', label: 'Open exceptions' }, { key: 'reason', label: 'Why this amount' },
           ])}>Export</Button>
       </div>
       {list.error && <div style={{ padding: 16 }}><Alert tone="danger" title="Could not load payments" action={<Button size="sm" variant="outline" onClick={list.reload}>Retry</Button>}>{list.error}</Alert></div>}
@@ -88,7 +90,7 @@ export default function PaymentApprovalsTab({ readOnly, warehouses, onChanged, o
         loading={list.loading}
         onRowClick={(r) => setDetailId(r.id)}
         empty={<EmptyState icon={Wallet} title="No payments waiting for a decision"
-          description={list.filters.status === AWAITING ? 'Payments created by a FIFO run appear here for approval.' : 'No payments match these filters.'} />}
+          description={list.filters.status === AWAITING ? 'Payments from FIFO runs, approved exceptions and Payment Prep (small lots, purchase-based) appear here for approval.' : 'No payments match these filters.'} />}
       />
       <Pagination page={list.page} pageSize={list.pageSize} total={list.total} onChange={list.setPage} />
 

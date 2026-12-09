@@ -47,18 +47,35 @@ export async function finalizeRef(conn, { table, column, prefix, id }) {
 }
 
 /**
- * business_rules as a map: { MAX_WAIT_DAYS: { value: 15, status: 'PROPOSED', configured: true }, ... }
- * value is a Number, or null when the rule has not been configured yet. Never hardcode thresholds.
+ * business_rules as a map: { MAX_WAIT_DAYS: { value: 15, status: 'CONFIRMED', configured: true }, ... }
+ * Only a CONFIRMED value is used (an Admin must confirm the client-approved number); an entered but
+ * unconfirmed value is reported as `enteredValue` and the rule counts as not configured.
+ * Never hardcode thresholds.
  */
 export async function getBusinessRules() {
   const rows = await query('SELECT rule_key, value, unit, status, label FROM business_rules');
   return Object.fromEntries(
     rows.map((r) => {
       const num = r.value === null || r.value === '' ? null : Number(r.value);
-      return [r.rule_key, { value: Number.isFinite(num) ? num : null, unit: r.unit, status: r.status, label: r.label, configured: Number.isFinite(num) }];
+      const has = Number.isFinite(num);
+      const confirmed = r.status === 'CONFIRMED';
+      return [r.rule_key, {
+        value: has && confirmed ? num : null, enteredValue: has ? num : null,
+        unit: r.unit, status: r.status, label: r.label, configured: has && confirmed,
+      }];
     }),
   );
 }
 
-/** Builds an actor object for writeAudit from req.user */
-export const auditActor = (user) => ({ actorType: 'USER', actorId: user?.id ?? null, actorName: user?.name || 'Unknown user' });
+/** Actor used when the scheduler / an agent acts without a signed-in person */
+export const SYSTEM_ACTOR = Object.freeze({ id: null, name: 'Daily cycle (system)', system: true });
+
+/** Builds an actor object for writeAudit from req.user (or SYSTEM_ACTOR / an agent actor) */
+export const auditActor = (user) => ({
+  actorType: user?.system ? 'SYSTEM' : user?.agent ? 'AGENT' : 'USER',
+  actorId: user?.id ?? null,
+  actorName: user?.name || 'Unknown user',
+});
+
+/** Actor for an agent's own actions, e.g. agentActor('Anomaly Agent') */
+export const agentActor = (name) => ({ id: null, name, agent: true });

@@ -1,7 +1,7 @@
 import { lazy } from 'react';
 import {
   LayoutDashboard, Users, Receipt, Boxes, Warehouse, Wrench, GitMerge, ShieldCheck, Wallet,
-  FolderOpen, UserCog, SlidersHorizontal, Bot, ScrollText,
+  FolderOpen, UserCog, SlidersHorizontal, Bot, ScrollText, FileText, MessageSquare, Activity, BarChart3,
 } from 'lucide-react';
 import { ROLES } from './roles';
 
@@ -35,6 +35,12 @@ export const MODULES = [
       { key: 'bills', label: 'Purchase Bills', path: '/purchases/bills', icon: Receipt, roles: [ADMIN],
         description: 'Material received, imported from Zoho Books',
         component: lazy(() => import('../modules/purchases/BillsPage')) },
+      { key: 'vendor-statement', label: 'Vendor Statement', path: '/purchases/vendor-statement', icon: FileText, roles: [ADMIN, MD],
+        description: 'Bought, baled, paid and pending – with the reason – per vendor',
+        component: lazy(() => import('../modules/purchases/VendorStatementPage')) },
+      { key: 'vendor-messages', label: 'Vendor Messages', path: '/purchases/vendor-messages', icon: MessageSquare, roles: [ADMIN, MD],
+        description: 'Drafted payment and status messages, approved before sending',
+        component: lazy(() => import('../modules/purchases/VendorMessagesPage')) },
     ],
   },
   {
@@ -50,6 +56,9 @@ export const MODULES = [
       { key: 'downtime', label: 'Machine Downtime', path: '/inventory/downtime', icon: Wrench, roles: [ADMIN],
         description: 'Baler breakdowns that pause FIFO',
         component: lazy(() => import('../modules/inventory/DowntimePage')) },
+      { key: 'conversion-monitor', label: 'Conversion Monitor', path: '/inventory/conversion-monitor', icon: Activity, roles: [ADMIN, MD],
+        description: 'Daily check that each warehouse posted its conversion',
+        component: lazy(() => import('../modules/inventory/ConversionMonitorPage')) },
     ],
   },
   {
@@ -74,6 +83,9 @@ export const MODULES = [
       { key: 'uploaded-reports', label: 'Uploaded Reports', path: '/documents/uploaded-reports', icon: FolderOpen, roles: [ADMIN],
         description: 'Zoho purchase and conversion reports',
         component: lazy(() => import('../modules/documents/UploadedReportsPage')) },
+      { key: 'reports', label: 'Reports', path: '/documents/reports', icon: BarChart3, roles: [ADMIN, MD],
+        description: 'Pending bales, weekly summary and vendor yield',
+        component: lazy(() => import('../modules/reports/ReportsPage')) },
     ],
   },
   {

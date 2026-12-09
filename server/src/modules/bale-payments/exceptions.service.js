@@ -3,11 +3,13 @@ import { ApiError } from '../../utils/http.js';
 import { writeAudit } from '../audit/audit.service.js';
 import { assertAgentEnabled, startAgentRun, finishAgentRun, createAlert } from '../system/agent-activity.service.js';
 import {
-  AGENT, BLOCKING_EXCEPTION_STATUSES, DECISION, EXCEPTION_RULES, REASON_REQUIRED, round2,
+  AGENT, BLOCKING_EXCEPTION_STATUSES, DECISION, EXCEPTION_RULES, PAYING_EXCEPTION_TYPES, PAYMENT_BASIS, PAYMENT_STATUS,
+  REASON_REQUIRED, round2,
 } from './shared/constants.js';
 import {
   auditActor, finalizeRef, getBusinessRules, paged, parsePaging, tempRef, withTransaction,
 } from './shared/db-helpers.js';
+import { auditBillChanges, billFacts, insertPayment, refreshBillStatuses } from './shared/bill-state.js';
 
 /**
  * Exceptions (owner: Jeeva – Money Out).
@@ -33,23 +35,12 @@ const SETTLED_BILL_STATUSES = ['ELIGIBLE', 'RELEASED', 'PAID'];
 
 /* ------------------------------------------------------------------ detection */
 
-/** Open bills with allocated / unallocated kg and value. */
+/** Open bills with the waiting clock (pauses excluded) and the kg still waiting – see shared/bill-state.js */
 async function openBills() {
-  return query(
-    `SELECT b.id, b.bill_no, b.bill_date, b.warehouse_id, b.accepted_qty, b.rate_per_kg, b.status,
-            DATEDIFF(CURDATE(), b.bill_date) AS age_days,
-            COALESCE(a.allocated_qty, 0) AS allocated_qty
-       FROM purchase_bills b
-       LEFT JOIN (SELECT bill_id, SUM(qty) AS allocated_qty FROM allocations GROUP BY bill_id) a ON a.bill_id = b.id
-      WHERE b.status NOT IN (${SETTLED_BILL_STATUSES.map(() => '?').join(',')})`,
-    SETTLED_BILL_STATUSES,
-  );
+  return billFacts(null, { where: `b.status NOT IN (${SETTLED_BILL_STATUSES.map(() => '?').join(',')})`, params: SETTLED_BILL_STATUSES });
 }
 
-const unallocated = (b) => {
-  const qty = round2(Math.max(0, Number(b.accepted_qty) - Number(b.allocated_qty)));
-  return { qty, amount: round2(qty * Number(b.rate_per_kg)) };
-};
+const unallocated = (b) => ({ qty: b.waiting, amount: round2(b.waiting * Number(b.rate_per_kg) * (1 - Number(b.quality_deduction_pct || 0) / 100)) });
 
 /** Builds the candidate exceptions for one run; returns { candidates, skippedRules, checkedRules }. */
 async function buildCandidates(rules) {
@@ -74,27 +65,13 @@ async function buildCandidates(rules) {
     const maxDays = ruleValue('MAX_WAIT_DAYS');
     for (const b of bills) {
       const { qty, amount } = unallocated(b);
-      if (Number(b.age_days) > maxDays && qty > 0) {
+      if (b.waitDays > maxDays && qty > 0 && b.payment_mode !== 'MANUAL') {
+        const paused = b.pausedDays ? ` (${b.age_days} calendar days, ${b.pausedDays} paused for missed conversion / downtime)` : '';
         candidates.push({
           type: 'MAX_WAIT_EXCEEDED', ruleKey: 'MAX_WAIT_DAYS', dedupeKey: `MAX_WAIT_EXCEEDED:bill:${b.id}`,
           billId: b.id, conversionId: null, warehouseId: b.warehouse_id, qty, amount,
-          reason: `Bill ${b.bill_no} has waited ${b.age_days} days (limit ${maxDays}) with ${qty} kg not yet baled/allocated.`,
-          suggestedAction: 'Approve payment on exception for the unallocated value, or hold until baled stock arrives.',
-        });
-      }
-    }
-  }
-
-  if (check('SMALL_LOT')) {
-    const minKg = ruleValue('SMALL_LOT_KG');
-    for (const b of bills) {
-      if (Number(b.accepted_qty) < minKg) {
-        const { qty, amount } = unallocated(b);
-        candidates.push({
-          type: 'SMALL_LOT', ruleKey: 'SMALL_LOT_KG', dedupeKey: `SMALL_LOT:bill:${b.id}`,
-          billId: b.id, conversionId: null, warehouseId: b.warehouse_id, qty, amount,
-          reason: `Bill ${b.bill_no} accepted ${Number(b.accepted_qty)} kg, below the small-lot threshold of ${minKg} kg.`,
-          suggestedAction: 'Approve payment without waiting for baling, or hold.',
+          reason: `Bill ${b.bill_no} has waited ${b.waitDays} days${paused}, over the ${maxDays}-day limit, with ${qty} kg of ${b.accepted} kg not yet baled (${b.baled} kg baled).`,
+          suggestedAction: `Recommend: approve ₹${amount} for the ${qty} unbaled kg (later bales will cover it, not be paid twice), or hold if baling is expected soon.`,
         });
       }
     }
@@ -118,27 +95,6 @@ async function buildCandidates(rules) {
     }
   }
 
-  if (check('MACHINE_DOWNTIME')) {
-    const graceHrs = ruleValue('DOWNTIME_GRACE_HRS');
-    const downs = await query(
-      `SELECT id, downtime_no, warehouse_id, TIMESTAMPDIFF(HOUR, start_at, NOW()) AS hours_down
-         FROM machine_downtimes WHERE status = 'ACTIVE' AND TIMESTAMPDIFF(HOUR, start_at, NOW()) > ?`,
-      [graceHrs],
-    );
-    for (const d of downs) {
-      for (const b of bills.filter((x) => x.warehouse_id === d.warehouse_id)) {
-        const { qty, amount } = unallocated(b);
-        if (qty <= 0) continue;
-        candidates.push({
-          type: 'MACHINE_DOWNTIME', ruleKey: 'DOWNTIME_GRACE_HRS', dedupeKey: `MACHINE_DOWNTIME:bill:${b.id}:dt:${d.id}`,
-          billId: b.id, conversionId: null, warehouseId: b.warehouse_id, qty, amount,
-          reason: `Machine downtime ${d.downtime_no} has lasted ${d.hours_down} h (grace ${graceHrs} h); bill ${b.bill_no} cannot be baled.`,
-          suggestedAction: 'Approve payment on exception or hold until the machine is back.',
-        });
-      }
-    }
-  }
-
   return { candidates, skippedRules, checkedRules };
 }
 
@@ -149,6 +105,7 @@ export async function detectExceptions(user) {
   try {
     const { candidates, skippedRules, checkedRules } = await buildCandidates(rules);
     const created = [];
+    let statusChanges = [];
 
     await withTransaction(async (conn) => {
       for (const c of candidates) {
@@ -163,13 +120,15 @@ export async function detectExceptions(user) {
         );
         if (r.affectedRows === 1) {
           const ref = await finalizeRef(conn, { table: 'payment_exceptions', column: 'exception_no', prefix: 'EXC', id: r.insertId });
-          created.push({ id: r.insertId, exception_no: ref, type: c.type, severity, warehouseId: c.warehouseId, reason: c.reason });
+          created.push({ id: r.insertId, exception_no: ref, type: c.type, severity, warehouseId: c.warehouseId, reason: c.reason, billId: c.billId });
         }
       }
+      statusChanges = await refreshBillStatuses(conn, created.filter((c) => c.billId).map((c) => c.billId), { maxWait: rules.MAX_WAIT_DAYS?.value ?? null });
     });
+    await auditBillChanges(statusChanges, user);
 
     for (const e of created.filter((x) => x.severity === 'HIGH')) {
-      await createAlert({ agentRunId: runId, level: 'CRITICAL', warehouseId: e.warehouseId, message: `${e.exception_no} ${e.type}: ${e.reason}` });
+      await createAlert({ agentRunId: runId, level: 'CRITICAL', alertType: e.type, targetRole: 'APPROVER', warehouseId: e.warehouseId, message: `${e.exception_no} ${e.type}: ${e.reason}` });
     }
 
     const byType = Object.keys(EXCEPTION_RULES).map((type) => ({
@@ -305,6 +264,12 @@ export async function decideException(id, body, user) {
     if (decision === DECISION.APPROVE_PARTIAL && excAmount > 0 && amount >= excAmount) {
       throw new ApiError(400, `Partial amount must be less than the exception amount (₹${excAmount})`);
     }
+    if (exc.conversion_id) {
+      const [[conv]] = await conn.query('SELECT conversion_no, recorded_by FROM conversions WHERE id = ?', [exc.conversion_id]);
+      if (conv?.recorded_by && conv.recorded_by === user.id) {
+        throw new ApiError(403, `You recorded conversion ${conv.conversion_no}, so another person must decide this exception (independent control).`);
+      }
+    }
     const decidedAmount = decision === DECISION.APPROVE_FULL ? excAmount : decision === DECISION.APPROVE_PARTIAL ? amount : 0;
     const newStatus = DECISION_TO_STATUS[decision];
 
@@ -314,13 +279,32 @@ export async function decideException(id, body, user) {
     );
     const ref = await finalizeRef(conn, { table: 'approvals', column: 'approval_ref', prefix: 'APR', id: ins.insertId });
     await conn.query('UPDATE payment_exceptions SET status = ? WHERE id = ?', [newStatus, exc.id]);
-    return { exc, ref, approvalId: ins.insertId, newStatus, decidedAmount };
+
+    // BR-5: approving a bill-level exception releases the unbaled kg as an EXCEPTION payment.
+    // It is APPROVED here and must be released by a different person (BR-11).
+    let payment = null;
+    const approving = decision === DECISION.APPROVE_FULL || decision === DECISION.APPROVE_PARTIAL;
+    if (approving && exc.bill_id && PAYING_EXCEPTION_TYPES.includes(exc.type)) {
+      const [f] = await billFacts(conn, { ids: [exc.bill_id] });
+      if (f && f.waiting > 0) {
+        const unit = Number(f.rate_per_kg) * (1 - Number(f.quality_deduction_pct || 0) / 100);
+        const qty = decision === DECISION.APPROVE_PARTIAL && unit > 0 ? round2(Math.min(f.waiting, amount / unit)) : f.waiting;
+        payment = await insertPayment(conn, {
+          bill: f, basis: PAYMENT_BASIS.EXCEPTION, qty, status: PAYMENT_STATUS.APPROVED, approvalId: ins.insertId, exceptionId: exc.id,
+          fixedAmount: decision === DECISION.APPROVE_PARTIAL ? amount : null,
+          reason: `Exception ${exc.exception_no} (${exc.type}) approved ${decision === DECISION.APPROVE_PARTIAL ? 'in part' : 'in full'}: ${qty} kg paid before baling${reason ? ` – ${reason}` : ''}. Later bales cover these kg instead of being paid again.`,
+        });
+      }
+    }
+    const statusChanges = exc.bill_id ? await refreshBillStatuses(conn, [exc.bill_id]) : [];
+    return { exc, ref, approvalId: ins.insertId, newStatus, decidedAmount, payment, statusChanges };
   });
+  await auditBillChanges(result.statusChanges, user);
 
   await writeAudit({
     ...auditActor(user), action: `EXCEPTION_${decision}`, entityType: 'payment_exception', entityId: result.exc.id,
     previousValue: JSON.stringify({ status: result.exc.status }),
-    newValue: JSON.stringify({ status: result.newStatus, approval: result.ref, amount: result.decidedAmount, reason }),
+    newValue: JSON.stringify({ status: result.newStatus, approval: result.ref, amount: result.decidedAmount, reason, payment: result.payment?.paymentRef ?? null }),
   });
-  return getException(result.exc.id);
+  return { ...(await getException(result.exc.id)), payment: result.payment };
 }

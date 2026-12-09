@@ -13,8 +13,22 @@ import { downloadFile } from '../../services/download';
 import { formatDateTime } from '../../utils/format';
 import './UploadedReportsPage.css';
 
-const TYPE_OPTIONS = [{ value: 'PURCHASE', label: 'Purchase bills' }, { value: 'CONVERSION', label: 'Conversions (assemblies)' }];
-const TYPE_LABEL = { PURCHASE: 'Purchase bills', CONVERSION: 'Conversions' };
+const TYPE_OPTIONS = [
+  { value: 'PURCHASE', label: 'Purchase bills' },
+  { value: 'CONVERSION', label: 'Conversions (assemblies)' },
+  { value: 'QUALITY', label: 'Quality report (deductions)' },
+];
+const TYPE_LABEL = { PURCHASE: 'Purchase bills', CONVERSION: 'Conversions', QUALITY: 'Quality report' };
+const TYPE_COLUMNS = {
+  PURCHASE: ['bill_no', 'bill_date', 'vendor_code', 'warehouse_code', 'grade_code', 'received_qty', 'rejected_qty', 'rate_per_kg'],
+  CONVERSION: ['conversion_no', 'conversion_date', 'warehouse_code', 'machine_code', 'grade_code', 'loose_qty', 'baled_qty'],
+  QUALITY: ['bill_no', 'vendor_code', 'grade_code', 'inferior_flag', 'deduction_pct', 'remarks'],
+};
+const IMPORT_EFFECT = {
+  PURCHASE: 'purchase bill(s) will be created',
+  CONVERSION: 'conversion(s) will be created as Pending verification',
+  QUALITY: 'bill(s) will get their quality deduction and inferior flag; payment lines not yet approved are recalculated',
+};
 const REPORT_STATUSES = ['UPLOADED', 'VALIDATION_FAILED', 'VALIDATED', 'PARTIALLY_PROCESSED', 'PROCESSED'].map((s) => ({ value: s, label: statusLabel(s) }));
 const ROW_TABS = ['', 'VALID', 'INVALID', 'DUPLICATE', 'IMPORTED'].map((s) => ({ value: s, label: s ? statusLabel(s) : 'All rows' }));
 
@@ -70,8 +84,9 @@ function UploadPanel({ onUploaded }) {
         <p className="text-xs text-muted">
           Templates:{' '}
           <button type="button" className="link-btn" onClick={() => template('PURCHASE')}>purchase bills</button>{' · '}
-          <button type="button" className="link-btn" onClick={() => template('CONVERSION')}>conversions</button>
-          . Dates as YYYY-MM-DD or DD-MM-YYYY. Vendors, warehouses, machines and grades are matched by code.
+          <button type="button" className="link-btn" onClick={() => template('CONVERSION')}>conversions</button>{' · '}
+          <button type="button" className="link-btn" onClick={() => template('QUALITY')}>quality report</button>
+          . Quality rows match an existing bill by bill_no + vendor_code; deduction_pct is a percentage, inferior_flag Y/N. Dates as YYYY-MM-DD or DD-MM-YYYY. Vendors, warehouses, machines and grades are matched by code.
         </p>
       </div>
     </Card>
@@ -103,10 +118,7 @@ function ReportDetailModal({ id, onClose, onChanged }) {
   };
 
   const done = r && ['PROCESSED', 'PARTIALLY_PROCESSED'].includes(r.status);
-  const columns = (r?.type === 'CONVERSION'
-    ? ['conversion_no', 'conversion_date', 'warehouse_code', 'machine_code', 'grade_code', 'loose_qty', 'baled_qty']
-    : ['bill_no', 'bill_date', 'vendor_code', 'warehouse_code', 'grade_code', 'received_qty', 'rejected_qty', 'rate_per_kg']
-  ).map((k) => ({ key: k, label: k.replace(/_/g, ' '), render: (row) => row.raw_data?.[k] || <span className="text-muted">—</span> }));
+  const columns = (TYPE_COLUMNS[r?.type] || TYPE_COLUMNS.PURCHASE).map((k) => ({ key: k, label: k.replace(/_/g, ' '), render: (row) => row.raw_data?.[k] || <span className="text-muted">—</span> }));
 
   return (
     <Modal open size="lg" title={r ? r.file_name : 'Report'} onClose={onClose}
@@ -149,7 +161,7 @@ function ReportDetailModal({ id, onClose, onChanged }) {
       <ConfirmDialog
         open={confirmImport}
         title="Import valid rows?"
-        message={r && `${r.valid_rows} ${r.type === 'CONVERSION' ? 'conversion(s) will be created as Pending verification' : 'purchase bill(s) will be created'}. Rows are re-checked first, and everything is saved in one transaction – if anything fails, nothing is saved. A report can only be imported once.`}
+        message={r && `${r.valid_rows} ${IMPORT_EFFECT[r.type] || IMPORT_EFFECT.PURCHASE}. Rows are re-checked first, and everything is saved in one transaction – if anything fails, nothing is saved. A report can only be imported once.`}
         confirmLabel="Import"
         loading={busy === 'import'}
         onConfirm={() => act('import')}
@@ -179,7 +191,7 @@ export default function UploadedReportsPage() {
   return (
     <div className="page">
       <PageHeader module="Documents" title="Uploaded Reports"
-        description="Purchase and conversion reports: upload, review validation errors, then import only the valid rows." />
+        description="Purchase, conversion and quality reports: upload, review validation errors, then import only the valid rows." />
       <UploadPanel onUploaded={(r) => { list.reload(); setViewing(r.id); }} />
       <Card flush>
         <ListToolbar list={list} searchPlaceholder="Search file name…" filters={[

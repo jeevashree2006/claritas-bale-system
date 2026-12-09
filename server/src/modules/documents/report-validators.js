@@ -24,6 +24,14 @@ export const REPORT_TYPES = {
     required: ['conversion_no', 'conversion_date', 'warehouse_code', 'machine_code', 'grade_code', 'loose_qty', 'baled_qty', 'operator_name'],
     example: ['CNV-20261202-001', '2026-12-02', 'WH-01', 'WH-01-B1', 'OCC', '10000', '9700', 'Ravi', ''],
   },
+  // Zoho Inventory quality report (BR-4): deductions are applied before a payment amount is set
+  QUALITY: {
+    dbType: 'QUALITY',
+    label: 'Quality report (deductions)',
+    columns: ['bill_no', 'vendor_code', 'grade_code', 'inferior_flag', 'deduction_pct', 'remarks'],
+    required: ['bill_no', 'vendor_code', 'deduction_pct'],
+    example: ['PB-2026-0101', 'V-P', 'OCC', 'N', '2.5', 'Moisture'],
+  },
 };
 
 export const typeFromDb = (dbType) => Object.keys(REPORT_TYPES).find((k) => REPORT_TYPES[k].dbType === dbType) || null;
@@ -82,7 +90,17 @@ export async function validateRows(type, rows) {
   const results = [];
 
   let existing;
-  if (type === 'PURCHASE') {
+  let billsByNo = new Map();
+  if (type === 'QUALITY') {
+    const nos = rows.map((r) => String(r.bill_no || '').trim()).filter(Boolean);
+    const found = nos.length ? await query(
+      `SELECT b.id, b.bill_no, v.vendor_code, g.code AS grade_code,
+              (SELECT COUNT(*) FROM payments p WHERE p.bill_id = b.id AND p.status IN ('RELEASED','PAID')) AS released
+         FROM purchase_bills b JOIN vendors v ON v.id = b.vendor_id JOIN material_grades g ON g.id = b.grade_id
+        WHERE b.bill_no IN (${nos.map(() => '?').join(',')})`, nos) : [];
+    billsByNo = new Map(found.map((b) => [b.bill_no, b]));
+    existing = new Set();
+  } else if (type === 'PURCHASE') {
     const nos = rows.map((r) => String(r.bill_no || '').trim()).filter(Boolean);
     existing = new Set(nos.length ? (await query(`SELECT bill_no FROM purchase_bills WHERE bill_no IN (${nos.map(() => '?').join(',')})`, nos)).map((r) => r.bill_no) : []);
   } else {
@@ -96,7 +114,23 @@ export async function validateRows(type, rows) {
     let data = null;
     let key;
 
-    if (type === 'PURCHASE') {
+    if (type === 'QUALITY') {
+      const billNo = String(raw.bill_no || '').trim();
+      const bill = billsByNo.get(billNo);
+      if (!billNo) errors.push('Bill number is required');
+      else if (!bill) errors.push(`Bill ${billNo} does not exist`);
+      else {
+        if (String(raw.vendor_code || '').trim().toUpperCase() !== String(bill.vendor_code).toUpperCase()) errors.push(`Vendor "${raw.vendor_code}" does not match bill ${billNo} (vendor ${bill.vendor_code})`);
+        if (raw.grade_code && String(raw.grade_code).trim().toUpperCase() !== String(bill.grade_code).toUpperCase()) errors.push(`Grade "${raw.grade_code}" does not match bill ${billNo} (grade ${bill.grade_code})`);
+        if (Number(bill.released) > 0) errors.push(`Bill ${billNo} already has a released payment – a quality correction must go through Bale Payments`);
+      }
+      const pct = Number(String(raw.deduction_pct ?? '').trim());
+      if (String(raw.deduction_pct ?? '').trim() === '' || !Number.isFinite(pct) || pct < 0 || pct > 100) errors.push('Deduction % must be a number from 0 to 100');
+      const flag = String(raw.inferior_flag ?? '').trim().toUpperCase();
+      if (flag && !['Y', 'N', 'YES', 'NO', '1', '0', 'TRUE', 'FALSE'].includes(flag)) errors.push('Inferior flag must be Y or N');
+      data = errors.length ? null : { bill_id: bill.id, deduction_pct: Math.round(pct * 100) / 100, inferior_flag: ['Y', 'YES', '1', 'TRUE'].includes(flag) ? 1 : 0 };
+      key = billNo;
+    } else if (type === 'PURCHASE') {
       const vendor = resolveRef(refs.vendors, raw.vendor_code, 'Vendor', errors, { activeKey: 'status', activeValue: 'ACTIVE' });
       const wh = resolveRef(refs.warehouses, raw.warehouse_code, 'Warehouse', errors, { activeKey: 'is_active', activeValue: 1 });
       const grade = resolveRef(refs.grades, raw.grade_code, 'Grade', errors, { activeKey: 'is_active', activeValue: 1 });
@@ -135,6 +169,9 @@ export async function validateRows(type, rows) {
     if (status === 'VALID' && existing.has(key)) {
       status = 'DUPLICATE';
       errors.push(`${type === 'PURCHASE' ? 'Bill' : 'Conversion'} number ${key} already exists in the system`);
+    } else if (status === 'VALID' && type === 'QUALITY' && seen.has(key)) {
+      status = 'DUPLICATE';
+      errors.push(`Bill ${key} appears again in row ${seen.get(key)} of this file`);
     } else if (status === 'VALID' && seen.has(key)) {
       status = 'DUPLICATE';
       errors.push(`Same number as row ${seen.get(key)} in this file`);

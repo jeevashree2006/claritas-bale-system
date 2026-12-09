@@ -50,12 +50,16 @@ export async function finishAgentRun(runId, { status = 'SUCCESS', tasksCompleted
   }
 }
 
-/** level: INFO | WARNING | CRITICAL */
-export async function createAlert({ agentRunId = null, level = 'WARNING', warehouseId = null, message }) {
+/**
+ * level: INFO | WARNING | CRITICAL
+ * targetRole: who must act – SUPERVISOR | PLANT_MANAGER | APPROVER | FINANCE | MANAGEMENT (FRD "Agent alert: sent to")
+ * sentTo: the person's name when known (warehouse supervisor / plant manager)
+ */
+export async function createAlert({ agentRunId = null, level = 'WARNING', warehouseId = null, message, alertType = null, targetRole = null, sentTo = null }) {
   try {
     const res = await query(
-      'INSERT INTO alerts (agent_run_id, level, warehouse_id, message) VALUES (?, ?, ?, ?)',
-      [agentRunId, level, warehouseId, String(message).slice(0, 500)],
+      'INSERT INTO alerts (agent_run_id, level, alert_type, target_role, sent_to, warehouse_id, message) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [agentRunId, level, alertType, targetRole, sentTo ? String(sentTo).slice(0, 160) : null, warehouseId, String(message).slice(0, 500)],
     );
     return res.insertId;
   } catch (err) {

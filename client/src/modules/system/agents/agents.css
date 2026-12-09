@@ -51,3 +51,8 @@
   .ag-card__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ag-toolbar-actions { justify-content: flex-start; flex: 1 1 100% !important; }
 }
+
+/* daily cycle panel */
+.ag-panel__pad { padding: var(--space-3) var(--space-4) 0; }
+.ag-panel__pad:last-child { padding-bottom: var(--space-3); }
+.ag-panel__title { margin: 0; padding: var(--space-4) var(--space-4) var(--space-2); font-size: var(--text-sm); font-weight: 600; border-top: 1px solid var(--color-border); }

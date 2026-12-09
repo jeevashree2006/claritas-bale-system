@@ -31,3 +31,9 @@
 .al-changes code { font-family: var(--font-mono); font-size: var(--text-xs); }
 .al-changes__old { color: var(--color-danger); }
 .al-changes__new { color: var(--color-success); }
+
+/* integrity check result */
+.al-integrity__meta { display: block; margin-top: var(--space-1); font-size: var(--text-xs); opacity: 0.85; }
+.al-integrity__list { margin: var(--space-2) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1); max-height: 220px; overflow: auto; }
+.al-integrity__list li { display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: var(--text-sm); }
+.al-integrity__link { padding: 0; border: 0; background: none; font: inherit; font-family: var(--font-mono); font-weight: 600; color: inherit; text-decoration: underline; cursor: pointer; white-space: nowrap; }
