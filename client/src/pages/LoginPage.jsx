@@ -28,8 +28,9 @@ export default function LoginPage() {
 
   const validate = () => {
     const next = {};
-    if (!form.email.trim()) next.email = 'Email is required';
-    else if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) next.email = 'Enter a valid email';
+    // Accepts a full email or a plain username (e.g. the dev seed login "admin")
+    if (!form.email.trim()) next.email = 'Email or username is required';
+    else if (/\s/.test(form.email.trim())) next.email = 'Enter a valid email or username';
     if (!form.password) next.password = 'Password is required';
     setErrors(next);
     return Object.keys(next).length === 0;
@@ -62,8 +63,8 @@ export default function LoginPage() {
         {serverError && <Alert tone="danger" title="Could not sign in">{serverError}</Alert>}
 
         <Input
-          label="Email"
-          type="email"
+          label="Email or username"
+          type="text"
           icon={Mail}
           placeholder="you@company.com"
           autoComplete="username"
