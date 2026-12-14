@@ -52,7 +52,7 @@ export async function getStatement(vendorId, { from, to } = {}) {
       return {
         id: f.id, billNo: f.bill_no, billDate: f.bill_date, ...meta.get(f.id),
         acceptedKg: f.accepted, ratePerKg: Number(f.rate_per_kg), qualityDeductionPct: Number(f.quality_deduction_pct || 0),
-        baledKg: f.baled, toleranceKg: f.tolerance, advanceKg: f.outstanding, waitingKg: f.waiting, waitDays: f.waitDays, pausedDays: f.pausedDays,
+        baledKg: f.allocated, toleranceKg: f.tolerance, advanceKg: f.outstanding, waitingKg: f.waiting, waitDays: f.waitDays, pausedDays: f.pausedDays,
         paid: sum(['PAID']), released: sum(['RELEASED']), approved: sum(['APPROVED']), pendingApproval: sum(['PENDING_APPROVAL']), onHold: sum(['ON_HOLD']),
         status, why: reason, payments: pays,
       };

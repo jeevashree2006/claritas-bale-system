@@ -218,7 +218,14 @@ export async function runFifo({ user, warehouseId = null, gradeId = null }) {
     await conn.beginTransaction();
     try {
       result = await allocate(conn, runId, { warehouseId, gradeId, tolerancePct });
-      statusChanges = await refreshBillStatuses(conn, result.touchedBills, { maxWait: rules.MAX_WAIT_DAYS?.value ?? null });
+      // Refresh every open bill in scope, so bills that got no bales also show Pending + the reason
+      const scopeWhere = ["status NOT IN ('PAID')"];
+      const scopeParams = [];
+      if (warehouseId) { scopeWhere.push('warehouse_id = ?'); scopeParams.push(warehouseId); }
+      if (gradeId) { scopeWhere.push('grade_id = ?'); scopeParams.push(gradeId); }
+      const [openRows] = await conn.query(`SELECT id FROM purchase_bills WHERE ${scopeWhere.join(' AND ')}`, scopeParams);
+      const refreshIds = [...new Set([...result.touchedBills, ...openRows.map((r) => r.id)])];
+      statusChanges = await refreshBillStatuses(conn, refreshIds, { maxWait: rules.MAX_WAIT_DAYS?.value ?? null });
       const t = result.totals;
       await conn.query(
         `UPDATE fifo_runs

@@ -7,7 +7,7 @@ import './Dashboard.css';
 /** Module-wise map of every screen the current role can open (generated from config/modules.js). */
 export default function ModuleTiles() {
   const { role } = useAuth();
-  const sections = modulesForRole(role).filter((m) => m.key !== 'home');
+  const sections = modulesForRole(role).filter((m) => m.key !== 'home' && m.key !== 'settings-hub');
 
   return (
     <div className="grid grid--cards">

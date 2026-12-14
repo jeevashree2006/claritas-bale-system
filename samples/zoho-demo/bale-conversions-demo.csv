@@ -1,0 +1,3 @@
+conversion_no,conversion_date,warehouse_code,machine_code,grade_code,loose_qty,baled_qty,operator_name,remarks
+DM-CNV-0901,2026-12-09,DEMOKUNDRA,DEMO-BALER1,1001,1230,1200,Murugan,Local box bales – shift 1
+DM-CNV-0902,2026-12-09,DEMOKUNDRA,DEMO-BALER1,3001,300,291,Murugan,ONP bales – shift 1

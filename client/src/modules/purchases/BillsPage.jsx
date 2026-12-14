@@ -15,7 +15,7 @@ import { formatDate, formatDateTime, formatINR, formatKg, formatPct, todayIST } 
 import './BillsPage.css';
 
 const STATUS_TABS = ['', 'RECEIVED', 'PENDING', 'PARTLY_BALED', 'CONVERSION_PENDING', 'EXCEPTION', 'ELIGIBLE', 'ON_HOLD', 'RELEASED', 'PAID'].map((s) => ({ value: s, label: s ? statusLabel(s) : 'All' }));
-const BASIS_LABEL = { FIFO: 'FIFO (baled)', EXCEPTION: 'Exception', SMALL_LOT: 'Small lot', PURCHASE_BASED: 'Purchase based' };
+const BASIS_LABEL = { FIFO: 'FIFO (baled)', EXCEPTION: 'Exception', SMALL_LOT: 'Small lot', PURCHASE_BASED: 'Purchase based', ZOHO_DIRECT: 'Paid directly in Zoho' };
 const MODE_LABEL = { FIFO: 'FIFO (pay as baled)', PURCHASE_BASED: 'Purchase based', SMALL_LOT: 'Small lot' };
 const EMPTY = { bill_no: '', bill_date: todayIST(), vendor_id: '', warehouse_id: '', grade_id: '', received_qty: '', rejected_qty: '0', rate_per_kg: '', remarks: '' };
 

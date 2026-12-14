@@ -23,7 +23,6 @@ export default function AdminDashboard() {
   return (
     <div className="page">
       <PageHeader
-        module="Home"
         title={`Welcome back, ${user?.name || 'Admin'}`}
         description="Today's purchases, baling progress, payment exceptions and agent activity."
         actions={<Button variant="outline" icon={RefreshCw} onClick={reload} loading={loading}>Refresh</Button>}

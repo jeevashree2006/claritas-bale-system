@@ -22,4 +22,5 @@ export const PAYMENT_BASES = {
   EXCEPTION: { label: 'Exception', tone: 'warning', hint: 'Paid because an exception was approved (BR-5)' },
   SMALL_LOT: { label: 'Small lot', tone: 'info', hint: 'Small lot paid in advance of bales (BR-6)' },
   PURCHASE_BASED: { label: 'Purchase-based', tone: 'secondary', hint: 'Paid on purchase while the warehouse ran in manual mode (BR-8)' },
+  ZOHO_DIRECT: { label: 'Paid in Zoho', tone: 'danger', hint: 'Paid directly in Zoho Books, outside bale-based FIFO – later bales only cover it' },
 };

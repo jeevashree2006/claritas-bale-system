@@ -53,6 +53,7 @@ const STATUS = {
   INVALID: ['danger', 'Invalid'],
   DUPLICATE: ['warning', 'Duplicate'],
   IMPORTED: ['success', 'Imported'],
+  SKIPPED: ['neutral', 'Skipped'],
 };
 
 // Downtime ACTIVE should look urgent, unlike an active vendor

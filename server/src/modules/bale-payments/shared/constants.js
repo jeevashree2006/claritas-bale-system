@@ -48,9 +48,10 @@ export const PAYMENT_BASIS = Object.freeze({
   EXCEPTION: 'EXCEPTION',           // approver released unbaled kg on an exception (BR-5)
   SMALL_LOT: 'SMALL_LOT',           // vendor total pending below the small-lot limit (BR-6)
   PURCHASE_BASED: 'PURCHASE_BASED', // warehouse in manual mode after long downtime (BR-8)
+  ZOHO_DIRECT: 'ZOHO_DIRECT',       // Finance paid the bill directly in Zoho Books, outside the bale-based flow
 });
 /** Bases that pay for kg BEFORE they are baled – later bales cover them instead of paying twice */
-export const ADVANCE_BASES = [PAYMENT_BASIS.EXCEPTION, PAYMENT_BASIS.SMALL_LOT, PAYMENT_BASIS.PURCHASE_BASED];
+export const ADVANCE_BASES = [PAYMENT_BASIS.EXCEPTION, PAYMENT_BASIS.SMALL_LOT, PAYMENT_BASIS.PURCHASE_BASED, PAYMENT_BASIS.ZOHO_DIRECT];
 /** Advance payments that count as committed (pending / held / rejected ones do not) */
 export const COMMITTED_PAYMENT_STATUSES = ['APPROVED', 'RELEASED', 'PAID'];
 /** Conversions whose baled kg counts as available for FIFO */

@@ -14,7 +14,6 @@ export default function MdDashboard() {
   return (
     <div className="page">
       <PageHeader
-        module="Home"
         title={`Good day, ${user?.name || 'MD'}`}
         description="Review what the AI agents did. This view is read-only – decisions are taken by the Admin."
         badge={<Badge tone="secondary" dot>Review only</Badge>}

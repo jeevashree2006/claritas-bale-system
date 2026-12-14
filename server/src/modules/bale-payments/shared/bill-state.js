@@ -197,7 +197,7 @@ export async function reverseNetting(conn, paymentId) {
  */
 export async function insertPayment(conn, {
   bill, basis, qty, toleranceQty = 0, coveredQty = 0, runId = null, status = PAYMENT_STATUS.PENDING_APPROVAL,
-  approvalId = null, exceptionId = null, reason, fixedAmount = null,
+  approvalId = null, exceptionId = null, reason, fixedAmount = null, netting = true,
 }) {
   const rate = n(bill.rate_per_kg);
   const qPct = n(bill.quality_deduction_pct);
@@ -213,7 +213,8 @@ export async function insertPayment(conn, {
   );
   const id = ins.insertId;
   const paymentRef = await finalizeRef(conn, { table: 'payments', column: 'payment_ref', prefix: 'PAY', id });
-  const netted = await applyNetting(conn, { vendorId: bill.vendor_id, paymentId: id, amount: afterQuality });
+  // Money already paid outside Claritas (netting = false) must not use up the vendor's netting balance
+  const netted = netting ? await applyNetting(conn, { vendorId: bill.vendor_id, paymentId: id, amount: afterQuality }) : 0;
   const amount = round2(afterQuality - netted);
   const notes = [];
   if (quality > 0) notes.push(`quality deduction ${qPct}% (₹${quality})`);

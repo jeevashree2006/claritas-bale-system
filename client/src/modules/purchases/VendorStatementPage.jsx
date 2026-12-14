@@ -11,7 +11,7 @@ import api, { getErrorMessage } from '../../services/api';
 import { formatDate, formatINR, formatKg, formatPct } from '../../utils/format';
 import './VendorStatementPage.css';
 
-const BASIS_LABEL = { FIFO: 'FIFO (baled)', EXCEPTION: 'Exception', SMALL_LOT: 'Small lot', PURCHASE_BASED: 'Purchase based' };
+const BASIS_LABEL = { FIFO: 'FIFO (baled)', EXCEPTION: 'Exception', SMALL_LOT: 'Small lot', PURCHASE_BASED: 'Purchase based', ZOHO_DIRECT: 'Paid directly in Zoho' };
 
 /** Vendor list for the dropdown: full list for Admin (incl. inactive), active vendors from /lookups otherwise. */
 function useVendorOptions() {

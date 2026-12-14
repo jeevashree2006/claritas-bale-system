@@ -24,7 +24,7 @@ const SELECT = `SELECT b.id, b.bill_no, b.bill_date, b.vendor_id, v.vendor_code,
                   ${FROM}`;
 
 export const BILL_SCHEMA = {
-  bill_no: { type: 'string', required: true, max: 30, label: 'Bill number' },
+  bill_no: { type: 'string', required: true, max: 64, label: 'Bill number' },
   bill_date: { type: 'date', required: true, label: 'Bill date' },
   vendor_id: { type: 'id', required: true, label: 'Vendor' },
   warehouse_id: { type: 'id', required: true, label: 'Warehouse' },

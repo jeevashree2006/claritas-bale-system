@@ -12,7 +12,7 @@ const r = securedRouter([ROLES.ADMIN]);
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: svc.MAX_UPLOAD_BYTES, files: 1 },
+  limits: { files: 1 }, // no file-size limit
   fileFilter: (req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     if (!SUPPORTED_EXTENSIONS.includes(ext)) return cb(new ApiError(400, `Only ${SUPPORTED_EXTENSIONS.join(', ')} files can be uploaded`));
@@ -23,7 +23,6 @@ const upload = multer({
 // Turns multer's own errors (e.g. file too large) into readable 400s
 const handleUpload = (req, res, next) => upload(req, res, (err) => {
   if (!err) return next();
-  if (err.code === 'LIMIT_FILE_SIZE') return next(new ApiError(400, `File is larger than ${svc.MAX_UPLOAD_BYTES / 1024 / 1024} MB`));
   if (err instanceof ApiError) return next(err);
   return next(new ApiError(400, err.message));
 });

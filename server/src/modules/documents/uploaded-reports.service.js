@@ -15,15 +15,17 @@ const actorOf = (req) => ({ actorType: req.user?.agent ? 'AGENT' : 'USER', actor
 const SOURCE_BY_TYPE = { PURCHASE: 'ZOHO_BOOKS', CONVERSION: 'ZOHO_INVENTORY', QUALITY: 'ZOHO_INVENTORY' };
 import { parseReportFile } from './report-parsers.js';
 import { REPORT_TYPES, checkHeaders, typeFromDb, validateRows } from './report-validators.js';
+import { createZohoMasters } from './zoho-bill-export.js';
+import { syncZohoPaidBill } from '../bale-payments/shared/zoho-paid.js';
+import { auditBillChanges, refreshBillStatuses } from '../bale-payments/shared/bill-state.js';
 
 /** Uploaded files are kept on disk (server/uploads/reports, git-ignored) so the original can be downloaded later. */
 export const UPLOAD_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../uploads/reports');
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-export const MAX_ROWS = 5000;
+// No file-size or row-count limit on report uploads (large Zoho exports are allowed).
 
 const FROM = 'FROM uploaded_reports r LEFT JOIN users u ON u.id = r.uploaded_by';
 const SELECT = `SELECT r.id, r.file_name, r.report_type, r.source, r.file_size, r.report_date,
-                       r.total_rows, r.valid_rows, r.rejected_rows AS invalid_rows, r.duplicate_rows, r.loaded_rows AS imported_rows,
+                       r.total_rows, r.valid_rows, r.rejected_rows AS invalid_rows, r.duplicate_rows, r.skipped_rows, r.source_format, r.loaded_rows AS imported_rows,
                        r.status, r.validation_note, r.uploaded_by, u.name AS uploaded_by_name, r.uploaded_at, r.processed_at
                   ${FROM}`;
 
@@ -125,17 +127,21 @@ export async function validateReport(id, req, { audit = true } = {}) {
   try {
     const { headers, rows } = await parseReportFile(filePath);
     note = !rows.length ? 'The file has no data rows' : checkHeaders(report.type, headers);
-    if (!note && rows.length > MAX_ROWS) note = `The file has ${rows.length} rows – the limit is ${MAX_ROWS}. Split it into smaller files.`;
     if (!note) results = await validateRows(report.type, rows);
   } catch (err) {
-    if (!(err instanceof ApiError)) throw err;
+    if (!(err instanceof ApiError)) {
+      // Never leave a report stuck in VALIDATING (it would also block re-uploading the same file)
+      await query(`UPDATE uploaded_reports SET status = 'VALIDATION_FAILED', validation_note = ? WHERE id = ?`, [`Validation stopped: ${err.message}`.slice(0, 500), id]);
+      throw err;
+    }
     note = err.message;
   }
 
   const count = (s) => results.filter((r) => r.status === s).length;
   const valid = count('VALID');
   const status = note || valid === 0 ? 'VALIDATION_FAILED' : 'VALIDATED';
-  if (!note && valid === 0) note = 'No row passed validation – nothing can be imported';
+  if (!note && valid === 0) note = results.note ? `${results.note} Nothing can be imported.` : 'No row passed validation – nothing can be imported';
+  if (!note && results.note) note = results.note;
 
   await withTransaction(async (conn) => {
     await conn.execute('DELETE FROM uploaded_report_rows WHERE report_id = ?', [id]);
@@ -147,8 +153,8 @@ export async function validateReport(id, req, { audit = true } = {}) {
       );
     }
     await conn.execute(
-      `UPDATE uploaded_reports SET status = ?, total_rows = ?, valid_rows = ?, rejected_rows = ?, duplicate_rows = ?, validation_note = ? WHERE id = ?`,
-      [status, results.length, valid, count('INVALID'), count('DUPLICATE'), note, id],
+      `UPDATE uploaded_reports SET status = ?, total_rows = ?, valid_rows = ?, rejected_rows = ?, duplicate_rows = ?, skipped_rows = ?, source_format = ?, validation_note = ? WHERE id = ?`,
+      [status, results.length, valid, count('INVALID'), count('DUPLICATE'), count('SKIPPED'), results.format || null, note, id],
     );
   });
 
@@ -182,8 +188,12 @@ export async function importReport(id, req) {
   const valid = results.filter((r) => r.status === 'VALID');
   if (!valid.length) throw new ApiError(409, 'No valid rows left to import – re-run validation to see why');
 
+  const zohoPaid = [];
+  let statusChanges = [];
   const imported = await withTransaction(async (conn) => {
     await conn.execute('DELETE FROM uploaded_report_rows WHERE report_id = ?', [id]);
+    // Zoho Books export: vendors / warehouses / items new in Zoho are created first
+    if (report.type === 'PURCHASE' && results.format === 'ZOHO_BOOKS_BILLS') await createZohoMasters(conn, valid.filter((r) => r.data.action !== 'ZOHO_PAID'));
     let n = 0;
     for (const r of results) {
       let entityId = null;
@@ -199,11 +209,14 @@ export async function importReport(id, req) {
               WHERE bill_id = ? AND status = 'PENDING_APPROVAL' AND gross_amount IS NOT NULL`,
             [d.deduction_pct, d.deduction_pct, d.bill_id]);
           entityId = d.bill_id;
+        } else if (report.type === 'PURCHASE' && d.action === 'ZOHO_PAID') {
+          const s = await syncZohoPaidBill(conn, { billNo: d.bill_no, zohoStatus: d.zoho_status, reportId: id });
+          if (s) { zohoPaid.push(s); entityId = s.billId; }
         } else if (report.type === 'PURCHASE') {
           const [res] = await conn.execute(
-            `INSERT INTO purchase_bills (bill_no, bill_date, vendor_id, warehouse_id, grade_id, received_qty, rejected_qty, rate_per_kg, remarks, report_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [d.bill_no, d.bill_date, d.vendor_id, d.warehouse_id, d.grade_id, d.received_qty, d.rejected_qty, d.rate_per_kg, d.remarks, id],
+            `INSERT INTO purchase_bills (bill_no, bill_date, vendor_id, warehouse_id, grade_id, received_qty, rejected_qty, rate_per_kg, remarks, report_id, zoho_bill_id, zoho_bill_number, zoho_status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [d.bill_no, d.bill_date, d.vendor_id, d.warehouse_id, d.grade_id, d.received_qty, d.rejected_qty, d.rate_per_kg, d.remarks, id, d.zoho_bill_id ?? null, d.zoho_bill_number ?? null, d.zoho_status ?? null],
           );
           entityId = res.insertId;
         } else {
@@ -223,15 +236,27 @@ export async function importReport(id, req) {
         [id, r.row_no, r.status === 'VALID' ? 'IMPORTED' : r.status, r.errors.length ? JSON.stringify(r.errors) : null, JSON.stringify(r.raw), entityId],
       );
     }
+    if (zohoPaid.length) statusChanges = await refreshBillStatuses(conn, zohoPaid.map((s) => s.billId));
     const count = (s) => results.filter((x) => x.status === s).length;
     await conn.execute(
       `UPDATE uploaded_reports SET status = ?, total_rows = ?, valid_rows = ?, rejected_rows = ?, duplicate_rows = ?, loaded_rows = ?, processed_at = NOW() WHERE id = ?`,
-      [n === results.length ? 'PROCESSED' : 'PARTIALLY_PROCESSED', results.length, n, count('INVALID'), count('DUPLICATE'), n, id],
+      [n === results.length - count('SKIPPED') ? 'PROCESSED' : 'PARTIALLY_PROCESSED', results.length, n, count('INVALID'), count('DUPLICATE'), n, id],
     );
     return n;
   });
 
   await writeAudit({ ...actorOf(req), action: 'REPORT_IMPORTED', entityType: 'uploaded_report', entityId: id, newValue: JSON.stringify({ imported, skipped: results.length - imported }) });
+  // Bills paid directly in Zoho Books, outside bale-based FIFO: every one is logged and raised to a person
+  await auditBillChanges(statusChanges, req.user);
+  for (const s of zohoPaid) {
+    await writeAudit({ ...actorOf(req), action: 'ZOHO_DIRECT_PAYMENT', entityType: 'purchase_bill', entityId: s.billId, newValue: JSON.stringify({ ...s, reportId: id }) });
+    await createAlert({
+      level: 'CRITICAL', alertType: 'PAID_OUTSIDE_FIFO', targetRole: 'MANAGEMENT', warehouseId: s.warehouseId,
+      message: s.kind === 'PAID'
+        ? `Bill ${s.billNo} was paid directly in Zoho Books, outside bale-based FIFO (report #${id}). Recorded ${s.directKg} kg as paid${s.paymentRef ? ` (${s.paymentRef})` : ''}${s.rejected.length ? `; rejected Claritas payment(s) ${s.rejected.join(', ')} so it is not paid twice` : ''}.`
+        : `Bill ${s.billNo} is partly paid directly in Zoho Books, outside bale-based FIFO (report #${id}). It is blocked${s.exceptionNo ? ` by exception ${s.exceptionNo}` : ''} until an approver checks it.`,
+    });
+  }
   if (report.type === 'CONVERSION') {
     const days = new Set(valid.map((r) => `${r.data.warehouse_id}|${r.data.conversion_date}`));
     for (const k of days) { const [w, d] = k.split('|'); await onConversionPosted(Number(w), d, req.user); }

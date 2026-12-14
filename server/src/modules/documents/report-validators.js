@@ -4,6 +4,7 @@ import { validate } from '../../utils/validate.js';
 import { BILL_SCHEMA, checkBillQuantities } from '../purchases/bills.service.js';
 import { CONVERSION_SCHEMA, checkConversionQuantities } from '../inventory/assemblies.service.js';
 import { referenceMaps } from '../inventory/references.service.js';
+import { ZOHO_BILL_REQUIRED, describeZohoSummary, isZohoBillExport, validateZohoBillRows, zohoBillNumbers } from './zoho-bill-export.js';
 
 /**
  * Column layouts per report type. `required` columns must exist in the header row.
@@ -47,6 +48,11 @@ export function normaliseDate(value) {
 }
 
 export function checkHeaders(type, headers) {
+  // The real Zoho Books "Bills" export is accepted as-is for purchase reports
+  if (type === 'PURCHASE' && isZohoBillExport(headers)) {
+    const missing = ZOHO_BILL_REQUIRED.filter((c) => !headers.includes(c));
+    return missing.length ? `Zoho Books bill export is missing column(s): ${missing.join(', ')}` : null;
+  }
   const missing = REPORT_TYPES[type].required.filter((c) => !headers.includes(c));
   return missing.length ? `Missing required column(s): ${missing.join(', ')}. Expected: ${REPORT_TYPES[type].columns.join(', ')}` : null;
 }
@@ -84,7 +90,25 @@ function resolveRef(map, code, label, errors, { activeKey, activeValue }) {
  * Validates every row. Returns rows as { row_no, status: VALID|INVALID|DUPLICATE, errors[], raw, data }
  * where `data` is ready to insert. Duplicates are checked against the database and earlier rows of the same file.
  */
+/** Runs `SELECT ... IN (...)` in batches so any number of rows stays under MySQL's placeholder limit. */
+async function queryIn(sqlWithIn, values, size = 5000) {
+  const unique = [...new Set(values)];
+  const out = [];
+  for (let i = 0; i < unique.length; i += size) {
+    const part = unique.slice(i, i + size);
+    out.push(...await query(sqlWithIn.replace('(?)', `(${part.map(() => '?').join(',')})`), part));
+  }
+  return out;
+}
+
 export async function validateRows(type, rows) {
+  if (type === 'PURCHASE' && rows.length && isZohoBillExport(Object.keys(rows[0]))) {
+    const existing = new Map((await queryIn('SELECT bill_no, zoho_status FROM purchase_bills WHERE bill_no IN (?)', zohoBillNumbers(rows))).map((r) => [r.bill_no, r.zoho_status || '']));
+    const { results, summary } = await validateZohoBillRows(rows, existing);
+    results.note = describeZohoSummary(results, summary);
+    results.format = 'ZOHO_BOOKS_BILLS';
+    return results;
+  }
   const refs = await referenceMaps();
   const seen = new Map();
   const results = [];
@@ -93,19 +117,19 @@ export async function validateRows(type, rows) {
   let billsByNo = new Map();
   if (type === 'QUALITY') {
     const nos = rows.map((r) => String(r.bill_no || '').trim()).filter(Boolean);
-    const found = nos.length ? await query(
+    const found = await queryIn(
       `SELECT b.id, b.bill_no, v.vendor_code, g.code AS grade_code,
               (SELECT COUNT(*) FROM payments p WHERE p.bill_id = b.id AND p.status IN ('RELEASED','PAID')) AS released
          FROM purchase_bills b JOIN vendors v ON v.id = b.vendor_id JOIN material_grades g ON g.id = b.grade_id
-        WHERE b.bill_no IN (${nos.map(() => '?').join(',')})`, nos) : [];
+        WHERE b.bill_no IN (?)`, nos);
     billsByNo = new Map(found.map((b) => [b.bill_no, b]));
     existing = new Set();
   } else if (type === 'PURCHASE') {
     const nos = rows.map((r) => String(r.bill_no || '').trim()).filter(Boolean);
-    existing = new Set(nos.length ? (await query(`SELECT bill_no FROM purchase_bills WHERE bill_no IN (${nos.map(() => '?').join(',')})`, nos)).map((r) => r.bill_no) : []);
+    existing = new Set((await queryIn('SELECT bill_no FROM purchase_bills WHERE bill_no IN (?)', nos)).map((r) => r.bill_no));
   } else {
     const nos = rows.map((r) => String(r.conversion_no || '').trim().toUpperCase()).filter(Boolean);
-    existing = new Set(nos.length ? (await query(`SELECT conversion_no FROM conversions WHERE conversion_no IN (${nos.map(() => '?').join(',')})`, nos)).map((r) => r.conversion_no) : []);
+    existing = new Set((await queryIn('SELECT conversion_no FROM conversions WHERE conversion_no IN (?)', nos)).map((r) => r.conversion_no));
   }
 
   rows.forEach((raw, i) => {

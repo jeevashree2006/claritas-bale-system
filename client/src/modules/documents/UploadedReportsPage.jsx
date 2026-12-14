@@ -24,13 +24,15 @@ const TYPE_COLUMNS = {
   CONVERSION: ['conversion_no', 'conversion_date', 'warehouse_code', 'machine_code', 'grade_code', 'loose_qty', 'baled_qty'],
   QUALITY: ['bill_no', 'vendor_code', 'grade_code', 'inferior_flag', 'deduction_pct', 'remarks'],
 };
+// Zoho Books bill export: show the Zoho columns that are used
+const ZOHO_BILL_COLUMNS = ['bill_number', 'bill_date', 'bill_status', 'vendor_name', 'warehouse_name', 'item_name', 'quantity', 'rate', 'account'];
 const IMPORT_EFFECT = {
   PURCHASE: 'purchase bill(s) will be created',
   CONVERSION: 'conversion(s) will be created as Pending verification',
   QUALITY: 'bill(s) will get their quality deduction and inferior flag; payment lines not yet approved are recalculated',
 };
 const REPORT_STATUSES = ['UPLOADED', 'VALIDATION_FAILED', 'VALIDATED', 'PARTIALLY_PROCESSED', 'PROCESSED'].map((s) => ({ value: s, label: statusLabel(s) }));
-const ROW_TABS = ['', 'VALID', 'INVALID', 'DUPLICATE', 'IMPORTED'].map((s) => ({ value: s, label: s ? statusLabel(s) : 'All rows' }));
+const ROW_TABS = ['', 'VALID', 'INVALID', 'DUPLICATE', 'SKIPPED', 'IMPORTED'].map((s) => ({ value: s, label: s ? statusLabel(s) : 'All rows' }));
 
 function UploadPanel({ onUploaded }) {
   const toast = useToast();
@@ -48,9 +50,9 @@ function UploadPanel({ onUploaded }) {
     body.append('file', file);
     setBusy(true);
     try {
-      const res = await api.post('/uploaded-reports/upload', body, { timeout: 120000 });
+      const res = await api.post('/uploaded-reports/upload', body, { timeout: 0 }) /* no time limit for large files */;
       const r = res.data.data;
-      toast.success(`${r.file_name}: ${r.valid_rows} valid, ${r.invalid_rows} invalid, ${r.duplicate_rows} duplicate`);
+      toast.success(`${r.file_name}: ${r.valid_rows} valid, ${r.invalid_rows} invalid, ${r.duplicate_rows} duplicate${r.skipped_rows ? `, ${r.skipped_rows} skipped` : ''}`);
       setFile(null);
       if (fileRef.current) fileRef.current.value = '';
       onUploaded(r);
@@ -66,7 +68,7 @@ function UploadPanel({ onUploaded }) {
   };
 
   return (
-    <Card title="Upload a report" subtitle="CSV only, up to 5 MB. Rows are validated first; nothing is saved until you import.">
+    <Card title="Upload a report" subtitle="CSV only, any size. Rows are validated first; nothing is saved until you import.">
       <div className="stack">
         {error && <Alert tone="danger" onClose={() => setError('')}>{error}</Alert>}
         <div className="upload-row">
@@ -82,7 +84,7 @@ function UploadPanel({ onUploaded }) {
           <Button icon={Upload} onClick={upload} loading={busy}>Upload & validate</Button>
         </div>
         <p className="text-xs text-muted">
-          Templates:{' '}
+          Purchase bills: upload the Zoho Books bill export (Purchases › Bills › Export) as-is, or use the template. Templates:{' '}
           <button type="button" className="link-btn" onClick={() => template('PURCHASE')}>purchase bills</button>{' · '}
           <button type="button" className="link-btn" onClick={() => template('CONVERSION')}>conversions</button>{' · '}
           <button type="button" className="link-btn" onClick={() => template('QUALITY')}>quality report</button>
@@ -103,9 +105,9 @@ function ReportDetailModal({ id, onClose, onChanged }) {
   const act = async (what) => {
     setBusy(what);
     try {
-      const res = await api.post(`/uploaded-reports/${id}/${what}`);
+      const res = await api.post(`/uploaded-reports/${id}/${what}`, null, { timeout: 0 });
       const d = res.data.data;
-      toast.success(what === 'import' ? `Imported ${d.imported_rows} row(s)` : `Validation: ${d.valid_rows} valid, ${d.invalid_rows} invalid, ${d.duplicate_rows} duplicate`);
+      toast.success(what === 'import' ? `Imported ${d.imported_rows} row(s)` : `Validation: ${d.valid_rows} valid, ${d.invalid_rows} invalid, ${d.duplicate_rows} duplicate${d.skipped_rows ? `, ${d.skipped_rows} skipped` : ''}`);
       setConfirmImport(false);
       reload();
       rows.reload();
@@ -118,7 +120,7 @@ function ReportDetailModal({ id, onClose, onChanged }) {
   };
 
   const done = r && ['PROCESSED', 'PARTIALLY_PROCESSED'].includes(r.status);
-  const columns = (TYPE_COLUMNS[r?.type] || TYPE_COLUMNS.PURCHASE).map((k) => ({ key: k, label: k.replace(/_/g, ' '), render: (row) => row.raw_data?.[k] || <span className="text-muted">—</span> }));
+  const columns = (r?.source_format === 'ZOHO_BOOKS_BILLS' ? ZOHO_BILL_COLUMNS : TYPE_COLUMNS[r?.type] || TYPE_COLUMNS.PURCHASE).map((k) => ({ key: k, label: k.replace(/_/g, ' '), render: (row) => row.raw_data?.[k] || <span className="text-muted">—</span> }));
 
   return (
     <Modal open size="lg" title={r ? r.file_name : 'Report'} onClose={onClose}
@@ -141,7 +143,8 @@ function ReportDetailModal({ id, onClose, onChanged }) {
             { label: 'Type', value: TYPE_LABEL[r.type] || r.report_type },
             { label: 'Uploaded', value: `${formatDateTime(r.uploaded_at)} by ${r.uploaded_by_name || '—'}` },
             { label: 'Rows', value: r.total_rows },
-            { label: 'Valid / invalid / duplicate', value: <span><b className="text-success">{r.valid_rows}</b> / <b className="text-danger">{r.invalid_rows}</b> / <b className="text-warning">{r.duplicate_rows}</b></span> },
+            { label: 'Valid / invalid / duplicate / skipped', value: <span><b className="text-success">{r.valid_rows}</b> / <b className="text-danger">{r.invalid_rows}</b> / <b className="text-warning">{r.duplicate_rows}</b> / <b>{r.skipped_rows || 0}</b></span> },
+            ...(r.source_format === 'ZOHO_BOOKS_BILLS' ? [{ label: 'Format', value: 'Zoho Books bill export' }] : []),
             { label: 'Imported', value: done ? `${r.imported_rows} on ${formatDateTime(r.processed_at)}` : 'Not yet' },
           ]} />
           <Card flush>
